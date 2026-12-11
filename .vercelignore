@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+backend/repuestos.db
+backend/tests/
+preview-web/
+docs/
+WhatsApp*.jpeg
+start.ps1
+scripts/
+Hackathon_Datos_Reto_de_Bodegas.xlsx
+Instructivo*.docx
+Doble logo.jpeg
+New_logo.jpeg

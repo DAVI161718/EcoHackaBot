@@ -1,0 +1,295 @@
+import type {
+  AssistantQueryResponse,
+  DashboardResponse,
+  DatasetInfo,
+  DatasetInspectResponse,
+  LoginResponse,
+  MaterialDetailResponse,
+  MovementCreateResponse,
+  MovementImpactResponse,
+  OverstockResponse,
+  TelegramActionResponse,
+  TelegramConfig,
+  UserProfile,
+  WhatIfResponse,
+} from "./types";
+
+const TOKEN_KEY = "repuestos_auth_token";
+
+export function getAuthToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const token = getAuthToken();
+  const headers = new Headers(init?.headers || {});
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (!res.ok) {
+    let detail = `Error HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = String(body.detail);
+    } catch {
+      // ignore parse error
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as T;
+}
+
+export async function login(username: string, password: string): Promise<LoginResponse> {
+  const res = await requestJson<LoginResponse>("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  setAuthToken(res.token);
+  return res;
+}
+
+export function fetchCurrentUser(): Promise<UserProfile> {
+  return requestJson<UserProfile>("/api/auth/me");
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await requestJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+  } finally {
+    setAuthToken(null);
+  }
+}
+
+export function fetchDashboard(params: {
+  warehouse?: string;
+  status?: string;
+  q?: string;
+  ecopetrol_class?: string;
+}): Promise<DashboardResponse> {
+  const sp = new URLSearchParams();
+  if (params.warehouse) sp.set("warehouse", params.warehouse);
+  if (params.status) sp.set("status", params.status);
+  if (params.q) sp.set("q", params.q);
+  if (params.ecopetrol_class && params.ecopetrol_class !== "ALL") {
+    sp.set("ecopetrol_class", params.ecopetrol_class);
+  }
+  return requestJson<DashboardResponse>(`/api/dashboard?${sp.toString()}`);
+}
+
+export function fetchMaterialDetail(sku: string): Promise<MaterialDetailResponse> {
+  return requestJson<MaterialDetailResponse>(`/api/materials/${encodeURIComponent(sku)}`);
+}
+
+export function fetchMovementImpact(
+  sku: string,
+  mode: "out" | "in",
+  qty: number
+): Promise<MovementImpactResponse> {
+  const sp = new URLSearchParams({ mode, qty: String(qty) });
+  return requestJson<MovementImpactResponse>(
+    `/api/materials/${encodeURIComponent(sku)}/impact?${sp.toString()}`
+  );
+}
+
+export function postMovement(payload: {
+  material_id: string;
+  movement_type: "out" | "in";
+  quantity: number;
+  work_order: string;
+  operator: string;
+}): Promise<MovementCreateResponse> {
+  return requestJson<MovementCreateResponse>("/api/movements", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function ackAlert(alertId: number): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>(`/api/alerts/${alertId}/ack`, {
+    method: "POST",
+  });
+}
+
+export function simulateWhatIf(payload: {
+  material_id?: string;
+  warehouse?: string;
+  delay_days: number;
+  service_level_delta?: number;
+  demand_multiplier?: number;
+  vital_service_level?: number | null;
+  budget_cap?: number | null;
+}): Promise<WhatIfResponse> {
+  return requestJson<WhatIfResponse>("/api/what-if", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchOverstock(warehouse?: string): Promise<OverstockResponse> {
+  const sp = new URLSearchParams();
+  if (warehouse) sp.set("warehouse", warehouse);
+  return requestJson<OverstockResponse>(`/api/overstock?${sp.toString()}`);
+}
+
+export function queryAssistant(
+  question: string,
+  warehouse?: string,
+  history?: Array<{ role: "user" | "assistant"; text: string }>,
+  userRole?: string
+): Promise<AssistantQueryResponse> {
+  return requestJson<AssistantQueryResponse>("/api/assistant/query", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      question,
+      warehouse,
+      history: history || [],
+      user_role: userRole,
+    }),
+  });
+}
+
+export function fetchAssistantStatus(): Promise<{
+  engine: string;
+  label: string;
+  ollama_available: boolean;
+  model: string | null;
+}> {
+  return requestJson("/api/assistant/status");
+}
+
+export function fetchTelegramConfig(): Promise<TelegramConfig> {
+  return requestJson<TelegramConfig>("/api/telegram/config");
+}
+
+export function saveTelegramConfig(payload: {
+  bot_token: string;
+  chat_id: string;
+  enabled: boolean;
+  notify_on_warning: boolean;
+}): Promise<TelegramConfig> {
+  return requestJson<TelegramConfig>("/api/telegram/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function detectTelegramChat(bot_token: string): Promise<TelegramActionResponse> {
+  return requestJson<TelegramActionResponse>("/api/telegram/detect-chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bot_token }),
+  });
+}
+
+export function sendTelegramTest(): Promise<TelegramActionResponse> {
+  return requestJson<TelegramActionResponse>("/api/telegram/test", {
+    method: "POST",
+  });
+}
+
+export function sendTelegramLowStockAlert(payload: {
+  material_id?: string;
+  warehouse?: string;
+}): Promise<TelegramActionResponse> {
+  return requestJson<TelegramActionResponse>("/api/telegram/notify-low-stock", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function inspectDatasetFiles(
+  catalogFile: File,
+  consumptionsFile: File | null
+): Promise<DatasetInspectResponse> {
+  const fd = new FormData();
+  fd.append("catalog_file", catalogFile);
+  if (consumptionsFile) {
+    fd.append("consumptions_file", consumptionsFile);
+  }
+  return requestJson<DatasetInspectResponse>("/api/dataset/inspect", {
+    method: "POST",
+    body: fd,
+  });
+}
+
+export function uploadDatasetFiles(
+  catalogFile: File,
+  consumptionsFile: File | null,
+  mapping: Record<string, string>,
+  datasetName: string
+): Promise<{ ok: boolean; dataset: DatasetInfo }> {
+  const fd = new FormData();
+  fd.append("catalog_file", catalogFile);
+  if (consumptionsFile) {
+    fd.append("consumptions_file", consumptionsFile);
+  }
+  fd.append("column_mapping_json", JSON.stringify(mapping));
+  fd.append("dataset_name", datasetName);
+  return requestJson<{ ok: boolean; dataset: DatasetInfo }>("/api/dataset/upload", {
+    method: "POST",
+    body: fd,
+  });
+}
+
+export function resetDemoDataset(): Promise<{ ok: boolean; dataset: DatasetInfo }> {
+  return requestJson<{ ok: boolean; dataset: DatasetInfo }>("/api/dataset/reset-demo", {
+    method: "POST",
+  });
+}
+
+export function loadOfficialDataset(): Promise<{ ok: boolean; dataset: DatasetInfo }> {
+  return requestJson<{ ok: boolean; dataset: DatasetInfo }>("/api/dataset/load-official", {
+    method: "POST",
+  });
+}
+
+export function exportPurchaseOrdersUrl(
+  format: "xlsx" | "csv",
+  warehouse: string
+): string {
+  const sp = new URLSearchParams({ format, warehouse, only_recommended: "true" });
+  return `/api/export/purchase-orders?${sp.toString()}`;
+}
+
+export function formatMoney(amount: number, currency = "COP"): string {
+  if (currency === "USD") {
+    return `$${Math.round(amount).toLocaleString("en-US")}`;
+  }
+  if (Math.abs(amount) >= 1_000_000_000) {
+    return `$${(amount / 1_000_000_000).toFixed(2)}B`;
+  }
+  if (Math.abs(amount) >= 1_000_000) {
+    return `$${(amount / 1_000_000).toFixed(1)}M`;
+  }
+  if (Math.abs(amount) >= 1_000) {
+    return `$${Math.round(amount / 1_000)}K`;
+  }
+  return `$${Math.round(amount)}`;
+}
+
+export function formatCop(amount: number): string {
+  return formatMoney(amount, "COP");
+}

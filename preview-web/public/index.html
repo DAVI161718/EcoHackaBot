@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Repuestos a Tiempo · Ecopetrol S.A. — Vista Previa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Rail Navigation (Ecopetrol Institutional Pine) -->
+    <aside class="side-rail" aria-label="Navegación principal">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="6" fill="#F5C400" />
+            <path d="M9 19.5V8.5H18.5" stroke="#00422D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M9 14H16.5" stroke="#00422D" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M9 19.5H18.5" stroke="#00422D" stroke-width="2.4" stroke-linecap="round" />
+            <circle cx="19.5" cy="9" r="2.2" fill="#006837" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">Repuestos a Tiempo</span>
+          <span class="brand-org">Ecopetrol S.A. · Inventarios IA</span>
+        </div>
+      </div>
+
+      <nav class="rail-nav">
+        <button class="rail-link is-active" data-view="planner" type="button">
+          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="9" rx="1.5" />
+            <rect x="14" y="3" width="7" height="5" rx="1.5" />
+            <rect x="14" y="12" width="7" height="9" rx="1.5" />
+            <rect x="3" y="16" width="7" height="5" rx="1.5" />
+          </svg>
+          <span>Panel del Planificador</span>
+          <span class="rail-badge">14</span>
+        </button>
+
+        <button class="rail-link" data-view="warehouse" type="button">
+          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+            <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+            <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+            <rect x="7" y="7" width="4" height="4" />
+            <rect x="13" y="7" width="4" height="4" />
+            <rect x="7" y="13" width="4" height="4" />
+            <path d="M13 13h4v4h-4z" />
+          </svg>
+          <span>Bodega &amp; Escáner QR</span>
+        </button>
+
+        <button class="rail-link" data-view="assistant" type="button">
+          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            <path d="M8 10h8" />
+            <path d="M8 14h5" />
+          </svg>
+          <span>Asistente IA &amp; Sobrestock</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <div class="facility-box">
+          <span class="facility-label">Complejo activo</span>
+          <strong class="facility-name">Refinería Cartagena · Bodega B-02</strong>
+          <span class="facility-meta">482 SKUs monitoreados · Maqueta UI</span>
+        </div>
+        <div class="demo-pill">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span>Vista previa · Sin dataset real</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Top Utility Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Abrir menú">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+          <div class="search-field">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input id="globalSearch" type="search" placeholder="Buscar repuesto por SKU, nombre, pasillo o fila (ej. Válvula, Pasillo C)..." />
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="plant-select-wrap">
+            <label for="plantSelect" class="sr-only">Seleccionar bodega</label>
+            <select id="plantSelect" class="plant-select">
+              <option>Refinería Cartagena · B-02</option>
+              <option>Barrancabermeja · B-01</option>
+              <option>Oleoducto Central · B-04</option>
+            </select>
+          </div>
+          <button class="btn-secondary" id="btnSimDataset" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span>Cargar CSV Ecopetrol</span>
+          </button>
+          <button class="btn-primary" id="btnExportSap" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <path d="M12 18v-6" />
+              <path d="m9 15 3 3 3-3" />
+            </svg>
+            <span>Exportar Pre-Orden SAP</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- VIEW 1: PLANNER DASHBOARD -->
+      <main class="view-container is-active" id="view-planner">
+        <div class="page-head">
+          <div>
+            <h1>Bandeja de Reposición Inteligente</h1>
+            <p class="page-sub">Priorización operativa ABC × VED y pronóstico de demanda intermitente (Croston / SBA) con datos demostrativos.</p>
+          </div>
+          <div class="filter-pills" role="group" aria-label="Filtrar por estado">
+            <button class="pill is-active" data-filter="all" type="button">Todos (6)</button>
+            <button class="pill" data-filter="critical" type="button">Crítico · Pedir Ya (3)</button>
+            <button class="pill" data-filter="warning" type="button">Preventivo (1)</button>
+            <button class="pill" data-filter="overstock" type="button">Sobrestock (1)</button>
+          </div>
+        </div>
+
+        <!-- Operational Ledger Strip (Single cohesive ledger, not stacked identical cards) -->
+        <section class="ledger-strip" aria-label="Resumen operativo">
+          <div class="ledger-cell">
+            <span class="ledger-label">Materiales en riesgo de quiebre</span>
+            <div class="ledger-value-row">
+              <strong class="ledger-num text-danger">14</strong>
+              <span class="ledger-delta badge-danger">5 Vitales &lt; 12 días</span>
+            </div>
+            <span class="ledger-note">Cobertura inferior al tiempo de entrega</span>
+          </div>
+          <div class="ledger-cell">
+            <span class="ledger-label">Compra recomendada esta semana</span>
+            <div class="ledger-value-row">
+              <strong class="ledger-num">$184.6M</strong>
+              <span class="ledger-unit">COP</span>
+            </div>
+            <span class="ledger-note">9 pre-órdenes priorizadas por criticidad</span>
+          </div>
+          <div class="ledger-cell">
+            <span class="ledger-label">Capital inmovilizado en sobrestock</span>
+            <div class="ledger-value-row">
+              <strong class="ledger-num text-info">$312.0M</strong>
+              <span class="ledger-unit">COP</span>
+            </div>
+            <span class="ledger-note">38 ítems con exceso &gt; 180 días sin giro</span>
+          </div>
+          <div class="ledger-cell">
+            <span class="ledger-label">Precisión pronóstico (Backtesting)</span>
+            <div class="ledger-value-row">
+              <strong class="ledger-num text-ok">92.4%</strong>
+              <span class="ledger-delta badge-ok">+18.6% vs promedio</span>
+            </div>
+            <span class="ledger-note">Modelo Croston/SBA + Holt-Winters</span>
+          </div>
+        </section>
+
+        <!-- Split Grid: Priority Table + Forecast & Bin Inspector -->
+        <div class="planner-grid">
+          <section class="panel table-panel" aria-label="Órdenes sugeridas">
+            <div class="panel-header">
+              <h2>Qué pedir, cuánto y cuándo</h2>
+              <span class="panel-meta">Haz clic en cualquier fila para inspeccionar pronóstico y fila en bodega</span>
+            </div>
+
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Material / SKU</th>
+                    <th>Ubicación</th>
+                    <th>Matriz</th>
+                    <th>Stock / ROP</th>
+                    <th>Lead Time</th>
+                    <th>Recomendación IA</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
+                <tbody id="partsTableBody">
+                  <!-- Populated by app.js -->
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <aside class="panel inspector-panel" aria-label="Inspector del repuesto">
+            <div class="inspector-head">
+              <div>
+                <span class="mono-tag" id="inspSku">VAL-CR-408</span>
+                <h2 id="inspName">Válvula Globo 4" ANSI 600</h2>
+              </div>
+              <span class="status-badge badge-danger" id="inspStatus">Crítico · Pedir Ya</span>
+            </div>
+
+            <div class="inspector-action-box" id="inspActionBox">
+              <div class="action-row">
+                <span class="action-title">Acción sugerida por IA</span>
+                <strong class="action-deadline" id="inspDeadline">Pedir antes del 15 Dic</strong>
+              </div>
+              <p class="action-desc" id="inspReason">
+                Stock actual (3 uds) caerá bajo el mínimo seguro (4 uds) en 11 días. El proveedor tarda 35 días; pedir <strong>5 unidades</strong> hoy evita parada en Unidad Cracking.
+              </p>
+            </div>
+
+            <!-- Forecast SVG Chart -->
+            <div class="chart-block">
+              <div class="block-title-row">
+                <h3>Pronóstico vs Consumo Histórico</h3>
+                <span class="mono-subtle" id="inspModel">Modelo: Croston-SBA</span>
+              </div>
+              <div class="svg-chart-wrap" id="forecastChart"></div>
+              <div class="chart-legend">
+                <span><i class="leg-box leg-hist"></i> Histórico</span>
+                <span><i class="leg-box leg-pred"></i> Pronóstico IA</span>
+                <span><i class="leg-box leg-rop"></i> Punto Reorden (ROP)</span>
+              </div>
+            </div>
+
+            <!-- Signature Move: Physical Warehouse Bin Map -->
+            <div class="rack-block">
+              <div class="block-title-row">
+                <h3>Ubicación Física en Bodega B-02</h3>
+                <span class="mono-coord" id="inspCoord">PAS-C · FIL-04 · EST-02</span>
+              </div>
+              <div class="rack-grid" id="rackMap" aria-label="Mapa de estantería"></div>
+            </div>
+
+            <!-- What-If Simulator -->
+            <div class="whatif-block">
+              <div class="block-title-row">
+                <h3>Simulador ¿Qué pasa si...?</h3>
+                <span class="mono-subtle" id="whatIfValue">+0 días retraso</span>
+              </div>
+              <input type="range" id="whatIfSlider" min="0" max="30" step="5" value="0" class="ecopetrol-slider" />
+              <div class="whatif-result" id="whatIfResult">
+                Con tiempo de entrega nominal (35d), el pedido llega 4 días antes del agotamiento proyectado.
+              </div>
+            </div>
+          </aside>
+        </div>
+      </main>
+
+      <!-- VIEW 2: WAREHOUSE MOBILE + QR SCANNER -->
+      <main class="view-container" id="view-warehouse">
+        <div class="page-head">
+          <div>
+            <h1>Operación en Piso de Bodega (Celular &amp; Cámara QR)</h1>
+            <p class="page-sub">Registro de entradas/salidas en tiempo real con ubicación exacta por fila y chequeo de impacto antes de retirar.</p>
+          </div>
+          <div class="mode-switch" role="group" aria-label="Tipo de movimiento">
+            <button class="pill is-active" id="btnModeOut" type="button">Registrar Salida (-)</button>
+            <button class="pill" id="btnModeIn" type="button">Registrar Entrada (+)</button>
+          </div>
+        </div>
+
+        <div class="warehouse-grid">
+          <!-- Camera QR Scanner Mockup -->
+          <section class="panel scanner-panel">
+            <div class="panel-header">
+              <h2>Lector QR con Cámara Web</h2>
+              <span class="mono-subtle">Sin hardware adicional · Navegador</span>
+            </div>
+
+            <div class="camera-viewport">
+              <div class="camera-hud">
+                <svg class="scan-brackets" viewBox="0 0 360 210" fill="none" aria-hidden="true">
+                  <path d="M2 24V8a6 6 0 0 1 6-6h16" stroke="#F5C400" stroke-width="3" stroke-linecap="round" />
+                  <path d="M336 2h16a6 6 0 0 1 6 6v16" stroke="#F5C400" stroke-width="3" stroke-linecap="round" />
+                  <path d="M2 186v16a6 6 0 0 0 6 6h16" stroke="#F5C400" stroke-width="3" stroke-linecap="round" />
+                  <path d="M336 208h16a6 6 0 0 0 6-6v-16" stroke="#F5C400" stroke-width="3" stroke-linecap="round" />
+                </svg>
+                <div class="scan-beam"></div>
+                <div class="qr-label-card">
+                  <!-- Crisp inline SVG QR representation -->
+                  <svg class="qr-svg" width="76" height="76" viewBox="0 0 29 29" shape-rendering="crispEdges" aria-hidden="true">
+                    <rect width="29" height="29" fill="#FFFFFF" />
+                    <path d="M2 2h7v7H2zM3 3v5h5V3zM4 4h3v3H4zM20 2h7v7h-7zM21 3v5h5V3zM22 4h3v3h-3zM2 20h7v7H2zM3 21v5h5v-5zM4 22h3v3H4zM11 3h2v2h-2zM15 3h3v2h-3zM11 7h4v2h-4zM17 7h1v3h-1zM3 11h3v2H3zM8 11h5v2H8zM15 11h3v3h-3zM20 11h3v2h-3zM25 11h2v4h-2zM2 15h4v3H2zM8 15h2v2H8zM12 15h2v4h-2zM16 16h3v2h-3zM21 15h3v3h-3zM11 21h2v3h-2zM15 20h3v2h-3zM20 20h4v2h-4zM25 20h2v3h-2zM15 24h5v3h-5zM22 24h5v3h-5z" fill="#111C17" />
+                  </svg>
+                  <div class="qr-meta">
+                    <span class="qr-detected">Etiqueta detectada</span>
+                    <strong id="qrDetectedSku">VAL-CR-408</strong>
+                    <span id="qrDetectedName">Válvula Globo 4" ANSI 600</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="quick-scan-list">
+              <span class="quick-label">Simular escaneo de otro repuesto del catálogo:</span>
+              <div class="quick-buttons" id="quickScanButtons"></div>
+            </div>
+          </section>
+
+          <!-- Mobile Impact Check & Technical Sheet -->
+          <section class="mobile-preview-wrap" aria-label="Vista móvil de bodega">
+            <div class="phone-frame">
+              <div class="phone-notch" aria-hidden="true"></div>
+              <div class="phone-screen">
+                <div class="phone-top">
+                  <span class="phone-brand">Ecopetrol · Bodega Móvil</span>
+                  <span class="status-badge" id="whCritBadge">Vital · Clase A</span>
+                </div>
+
+                <div class="phone-part-head">
+                  <span class="mono-tag" id="whSku">VAL-CR-408</span>
+                  <h3 id="whName">Válvula Globo 4" ANSI 600</h3>
+                </div>
+
+                <div class="location-banner">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                    <circle cx="12" cy="10" r="3" />
+                  </svg>
+                  <div>
+                    <span class="loc-label">Ubicación exacta</span>
+                    <strong class="loc-coord" id="whLocation">Bodega B-02 · Pasillo C · Fila 04 · Estante 02</strong>
+                  </div>
+                </div>
+
+                <div class="specs-list" id="whSpecs">
+                  <!-- Specs populated by JS -->
+                </div>
+
+                <div class="impact-simulator">
+                  <div class="impact-qty-row">
+                    <span id="whActionLabel">Cantidad a retirar:</span>
+                    <div class="stepper">
+                      <button type="button" id="qtyMinus" aria-label="Disminuir">-</button>
+                      <strong id="qtyVal">1</strong>
+                      <button type="button" id="qtyPlus" aria-label="Aumentar">+</button>
+                    </div>
+                  </div>
+
+                  <div class="impact-metrics">
+                    <div>
+                      <span>Stock actual</span>
+                      <strong id="whStockNow">3 uds</strong>
+                    </div>
+                    <div class="arrow-sep" aria-hidden="true">→</div>
+                    <div>
+                      <span>Quedarían</span>
+                      <strong id="whStockAfter" class="text-danger">2 uds</strong>
+                    </div>
+                    <div>
+                      <span>Stock seguro</span>
+                      <strong id="whSafety">4 uds</strong>
+                    </div>
+                  </div>
+
+                  <div class="impact-alert is-danger" id="whImpactAlert">
+                    <strong>Impacto Crítico antes de retirar:</strong>
+                    <span id="whImpactText">Esta salida deja el material 2 unidades por debajo del stock seguro (Lead time: 35 días). Al confirmar, el Planificador recibirá orden urgente automática.</span>
+                  </div>
+
+                  <button class="btn-confirm-move" id="btnConfirmMove" type="button">
+                    Confirmar Salida y Notificar al Planificador
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <!-- VIEW 3: AI ASSISTANT & OVERSTOCK -->
+      <main class="view-container" id="view-assistant">
+        <div class="page-head">
+          <div>
+            <h1>Asistente IA de Bodega &amp; Control de Sobrestock</h1>
+            <p class="page-sub">Consultas operativas en lenguaje natural y detección de capital inmovilizado para que no falten ni sobren materiales.</p>
+          </div>
+        </div>
+
+        <div class="assistant-grid">
+          <section class="panel chat-panel">
+            <div class="panel-header">
+              <h2>Consulta directa al inventario</h2>
+              <span class="mono-subtle">Vista previa conversacional</span>
+            </div>
+
+            <div class="chat-thread" id="chatThread">
+              <div class="chat-msg is-user">
+                <span class="msg-author">Técnico de Mantenimiento</span>
+                <p>¿Dónde está ubicada la Válvula Globo 4" ANSI 600 y qué pasa si me llevo 1 hoy?</p>
+              </div>
+              <div class="chat-msg is-ai">
+                <span class="msg-author">Asistente Repuestos IA</span>
+                <p>La <strong>Válvula Globo 4" ANSI 600</strong> (<code>VAL-CR-408</code>) está en <strong>Bodega B-02 · Pasillo C · Fila 04 · Estante 02</strong>.</p>
+                <ul class="ai-bullets">
+                  <li><strong>Stock actual:</strong> 3 unidades (si retiras 1 quedan 2).</li>
+                  <li><strong>Criticidad:</strong> Vital · Clase A (Planta Cracking).</li>
+                  <li><strong>Alerta:</strong> Quedarías bajo el stock de seguridad (4 uds) con un tiempo de entrega de 35 días. Se sugiere confirmar retiro solo para orden de trabajo activa y disparar compra de 5 uds.</li>
+                </ul>
+              </div>
+              <div class="chat-msg is-user">
+                <span class="msg-author">Planificador de Inventarios</span>
+                <p>¿Qué repuestos tienen exceso en bodega donde estemos perdiendo flujo de caja?</p>
+              </div>
+              <div class="chat-msg is-ai">
+                <span class="msg-author">Asistente Repuestos IA</span>
+                <p>Detecté <strong>38 materiales en sobrestock</strong> que suman <strong>$312.0M COP</strong> inmovilizados. El caso principal es el <strong>Filtro Hidráulico 10µm</strong> (<code>FIL-HY-112</code>) en Pasillo A · Fila 01: hay 140 uds para una demanda proyectada de apenas 18 uds/año (7.7 años de cobertura).</p>
+              </div>
+            </div>
+
+            <div class="chat-input-bar">
+              <input type="text" id="chatInput" placeholder="Prueba preguntar: '¿En qué fila están los sellos mecánicos?' (solo vista)" />
+              <button class="btn-primary" id="btnChatSend" type="button">Consultar</button>
+            </div>
+          </section>
+
+          <section class="panel overstock-panel">
+            <div class="panel-header">
+              <h2>Top Capital Inmovilizado (Sobrestock)</h2>
+              <span class="badge-info">Ahorro potencial</span>
+            </div>
+
+            <div class="overstock-list">
+              <article class="overstock-item">
+                <div class="over-top">
+                  <div>
+                    <span class="mono-tag">FIL-HY-112</span>
+                    <h3>Filtro Hidráulico Alta Presión 10µm</h3>
+                    <span class="over-loc">Pasillo A · Fila 01 · Estante 05</span>
+                  </div>
+                  <strong class="over-money">$84.5M COP</strong>
+                </div>
+                <div class="over-bar-wrap">
+                  <span>Stock: 140 uds vs Máximo óptimo: 32 uds</span>
+                  <div class="over-bar"><div class="over-fill" style="width: 88%"></div></div>
+                </div>
+                <div class="over-foot">
+                  <span>Sin consumo en 210 días</span>
+                  <span class="over-action">Bloquear nuevas compras · Redistribuir a B-01</span>
+                </div>
+              </article>
+
+              <article class="overstock-item">
+                <div class="over-top">
+                  <div>
+                    <span class="mono-tag">EMP-ES-209</span>
+                    <h3>Empaque Espirometálico 6" Grafitado</h3>
+                    <span class="over-loc">Pasillo B · Fila 02 · Estante 01</span>
+                  </div>
+                  <strong class="over-money">$52.3M COP</strong>
+                </div>
+                <div class="over-bar-wrap">
+                  <span>Stock: 210 uds vs Máximo óptimo: 65 uds</span>
+                  <div class="over-bar"><div class="over-fill" style="width: 74%"></div></div>
+                </div>
+                <div class="over-foot">
+                  <span>Cobertura estimada: 4.1 años</span>
+                  <span class="over-action">Pausar reposición automática</span>
+                </div>
+              </article>
+
+              <article class="overstock-item">
+                <div class="over-top">
+                  <div>
+                    <span class="mono-tag">TOR-A193-88</span>
+                    <h3>Espárrago ASTM A193 B7 1-1/8"</h3>
+                    <span class="over-loc">Pasillo A · Fila 06 · Estante 04</span>
+                  </div>
+                  <strong class="over-money">$36.8M COP</strong>
+                </div>
+                <div class="over-bar-wrap">
+                  <span>Stock: 680 uds vs Máximo óptimo: 240 uds</span>
+                  <div class="over-bar"><div class="over-fill" style="width: 66%"></div></div>
+                </div>
+                <div class="over-foot">
+                  <span>Exceso por compra fija histórica</span>
+                  <span class="over-action">Migrar a lote óptimo EOQ</span>
+                </div>
+              </article>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast notification for preview feedback -->
+  <div class="toast" id="previewToast" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

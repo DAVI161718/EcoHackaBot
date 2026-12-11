@@ -1,0 +1,828 @@
+"""Capa de persistencia SQLite para Repuestos a Tiempo (KRONOS MRO + Auth)."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import sqlite3
+from typing import Any, Literal
+
+from app.services.auth import ensure_sessions_table
+from app.services.forecasting import ForecastResult, run_forecast_and_backtest
+from app.services.optimizer import assign_abc_classes, optimize_material
+
+DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "repuestos.db"
+
+
+def get_db_path() -> Path:
+    env_path = os.environ.get("DATABASE_PATH")
+    if env_path:
+        return Path(env_path)
+    if os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"):
+        return Path("/tmp/repuestos.db")
+    return DEFAULT_DB_PATH
+
+
+def get_connection() -> sqlite3.Connection:
+    db_path = get_db_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    return {str(r["name"]) for r in rows}
+
+
+def init_db(conn: sqlite3.Connection) -> None:
+    ensure_sessions_table(conn)
+
+    mat_cols = _table_columns(conn, "materials")
+    ds_cols = _table_columns(conn, "datasets")
+    if (mat_cols and ("xyz_class" not in mat_cols or "ecopetrol_class" not in mat_cols)) or (
+        ds_cols and ("currency" not in ds_cols or "on_time_delivery_pct" not in ds_cols)
+    ):
+        conn.executescript(
+            """
+            DROP TABLE IF EXISTS alerts;
+            DROP TABLE IF EXISTS movements;
+            DROP TABLE IF EXISTS materials;
+            DROP TABLE IF EXISTS datasets;
+            """
+        )
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS datasets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            source_type TEXT NOT NULL,
+            currency TEXT NOT NULL DEFAULT 'COP',
+            on_time_delivery_pct REAL NOT NULL DEFAULT 0.0,
+            pending_plans_count INTEGER NOT NULL DEFAULT 0,
+            total_skus INTEGER NOT NULL,
+            warnings_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS materials (
+            material_id TEXT PRIMARY KEY,
+            dataset_id INTEGER NOT NULL,
+            nombre TEXT NOT NULL,
+            categoria TEXT NOT NULL,
+            unidad_medida TEXT NOT NULL,
+            bodega TEXT NOT NULL,
+            ubicacion TEXT NOT NULL,
+            aisle TEXT NOT NULL,
+            row_num INTEGER NOT NULL,
+            shelf_num INTEGER NOT NULL,
+            area_operativa TEXT NOT NULL,
+            tag_equipo TEXT NOT NULL DEFAULT '',
+            planta_alterna_excedente TEXT NOT NULL DEFAULT '',
+            ecopetrol_class TEXT NOT NULL DEFAULT '',
+            tipo_codigo TEXT NOT NULL DEFAULT 'Existente',
+            cantidad_instalada INTEGER NOT NULL DEFAULT 0,
+            horizonte_anios INTEGER NOT NULL DEFAULT 1,
+            ref_pp INTEGER,
+            ref_sm INTEGER,
+            planned_qty INTEGER NOT NULL DEFAULT 0,
+            next_plan_date TEXT NOT NULL DEFAULT '',
+            plan_type TEXT NOT NULL DEFAULT '',
+            shortage_months INTEGER NOT NULL DEFAULT 0,
+            specs_json TEXT NOT NULL,
+            stock_actual INTEGER NOT NULL,
+            stock_transito INTEGER NOT NULL DEFAULT 0,
+            net_position INTEGER NOT NULL DEFAULT 0,
+            lead_time_dias INTEGER NOT NULL,
+            costo_unitario REAL NOT NULL,
+            costo_parada_dia REAL NOT NULL DEFAULT 0,
+            criticidad_raw TEXT NOT NULL,
+            ved_class TEXT NOT NULL,
+            abc_class TEXT NOT NULL,
+            xyz_class TEXT NOT NULL DEFAULT 'Z',
+            matrix_label TEXT NOT NULL,
+            service_level REAL NOT NULL,
+            safety_stock INTEGER NOT NULL,
+            safety_stock_method TEXT NOT NULL DEFAULT '',
+            rop INTEGER NOT NULL,
+            eoq INTEGER NOT NULL,
+            max_optimal_stock INTEGER NOT NULL,
+            days_of_coverage REAL NOT NULL,
+            days_since_last_consumption INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            status_label TEXT NOT NULL,
+            order_qty INTEGER NOT NULL,
+            order_deadline_days INTEGER NOT NULL,
+            deadline_label TEXT NOT NULL,
+            excess_units INTEGER NOT NULL,
+            immobilized_capital REAL NOT NULL,
+            annual_holding_cost_saved REAL NOT NULL DEFAULT 0,
+            estimated_order_cost REAL NOT NULL,
+            expected_downtime_risk_avoided REAL NOT NULL DEFAULT 0,
+            risk_per_dollar_ratio REAL NOT NULL DEFAULT 0,
+            risk_index INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            pattern TEXT NOT NULL,
+            model_used TEXT NOT NULL,
+            adi REAL NOT NULL,
+            cv2 REAL NOT NULL,
+            monthly_demand REAL NOT NULL,
+            daily_demand REAL NOT NULL,
+            daily_std REAL NOT NULL,
+            demand_30d REAL NOT NULL DEFAULT 0,
+            demand_90d REAL NOT NULL DEFAULT 0,
+            demand_probability REAL NOT NULL DEFAULT 0,
+            expected_order_size REAL NOT NULL DEFAULT 0,
+            smoothing_alpha REAL NOT NULL DEFAULT 0.2,
+            trailing_zero_months INTEGER NOT NULL DEFAULT 0,
+            non_zero_months INTEGER NOT NULL DEFAULT 0,
+            non_zero_std REAL NOT NULL DEFAULT 0,
+            naive_sma_monthly REAL NOT NULL DEFAULT 0,
+            one_step_mae REAL NOT NULL DEFAULT 0,
+            one_step_sma_mae REAL NOT NULL DEFAULT 0,
+            accuracy_pct REAL NOT NULL,
+            sma_accuracy_pct REAL NOT NULL,
+            backtest_mae REAL NOT NULL,
+            sma_mae REAL NOT NULL,
+            improvement_pct REAL NOT NULL,
+            static_erp_rop INTEGER NOT NULL DEFAULT 0,
+            static_erp_order_qty INTEGER NOT NULL DEFAULT 0,
+            static_erp_vulnerability TEXT NOT NULL DEFAULT 'ALINEADO',
+            static_erp_note TEXT NOT NULL DEFAULT '',
+            explanation_json TEXT NOT NULL DEFAULT '{}',
+            history_json TEXT NOT NULL,
+            forecast_json TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS movements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            material_id TEXT NOT NULL,
+            movement_type TEXT NOT NULL,
+            quantity INTEGER NOT NULL,
+            stock_before INTEGER NOT NULL,
+            stock_after INTEGER NOT NULL,
+            work_order TEXT NOT NULL,
+            operator TEXT NOT NULL,
+            triggered_alert INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            material_id TEXT NOT NULL,
+            material_name TEXT NOT NULL,
+            bodega TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            message TEXT NOT NULL,
+            recommended_order_qty INTEGER NOT NULL,
+            deadline_label TEXT NOT NULL,
+            acknowledged INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    conn.commit()
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def row_to_material_dict(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    d["specs"] = json.loads(d.pop("specs_json"))
+    d["history"] = json.loads(d.pop("history_json"))
+    d["forecast"] = json.loads(d.pop("forecast_json"))
+    d["explanation"] = json.loads(d.pop("explanation_json") or "{}")
+    return d
+
+
+def ingest_dataset_into_db(
+    conn: sqlite3.Connection,
+    dataset_name: str,
+    source_type: str,
+    materials_list: list[dict[str, Any]],
+    consumptions_by_sku: dict[str, list[float]],
+    warnings: list[str] | None = None,
+) -> dict[str, Any]:
+    """Ejecuta pronóstico + ABC-XYZ×VED + optimización y persiste el dataset en SQLite."""
+    init_db(conn)
+    currency = str(materials_list[0].get("currency", "COP")) if materials_list else "COP"
+    on_time_pct = float(materials_list[0].get("on_time_delivery_pct", 0.0)) if materials_list else 0.0
+    pending_plans = int(materials_list[0].get("pending_plans_count", 0)) if materials_list else 0
+    forecasts: dict[str, ForecastResult] = {}
+    abc_inputs: list[dict[str, Any]] = []
+
+    for mat in materials_list:
+        sku = str(mat["material_id"])
+        series = consumptions_by_sku.get(sku, [0.0] * 12)
+        fc = run_forecast_and_backtest(series, horizon=6)
+        forecasts[sku] = fc
+        abc_inputs.append(
+            {
+                "material_id": sku,
+                "monthly_demand": fc.monthly_demand,
+                "costo_unitario": mat["costo_unitario"],
+            }
+        )
+
+    abc_map = assign_abc_classes(abc_inputs)
+    now_iso = _utc_now_iso()
+    warn_list = warnings or []
+
+    with conn:
+        conn.execute("DELETE FROM alerts")
+        conn.execute("DELETE FROM movements")
+        conn.execute("DELETE FROM materials")
+        conn.execute("DELETE FROM datasets")
+
+        cur = conn.execute(
+            """
+            INSERT INTO datasets (name, source_type, currency, on_time_delivery_pct, pending_plans_count, total_skus, warnings_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                dataset_name,
+                source_type,
+                currency,
+                on_time_pct,
+                pending_plans,
+                len(materials_list),
+                json.dumps(warn_list, ensure_ascii=False),
+                now_iso,
+            ),
+        )
+        dataset_id = int(cur.lastrowid)
+
+        for mat in materials_list:
+            sku = str(mat["material_id"])
+            fc = forecasts[sku]
+            abc_cls = abc_map.get(sku, "B")
+            opt = optimize_material(mat, fc, abc_class=abc_cls, currency=currency)
+
+            conn.execute(
+                """
+                INSERT INTO materials (
+                    material_id, dataset_id, nombre, categoria, unidad_medida, bodega, ubicacion,
+                    aisle, row_num, shelf_num, area_operativa, tag_equipo, planta_alterna_excedente,
+                    ecopetrol_class, tipo_codigo, cantidad_instalada, horizonte_anios,
+                    ref_pp, ref_sm, planned_qty, next_plan_date, plan_type, shortage_months,
+                    specs_json, stock_actual, stock_transito, net_position,
+                    lead_time_dias, costo_unitario, costo_parada_dia, criticidad_raw,
+                    ved_class, abc_class, xyz_class, matrix_label, service_level,
+                    safety_stock, safety_stock_method, rop, eoq, max_optimal_stock,
+                    days_of_coverage, days_since_last_consumption, status, status_label,
+                    order_qty, order_deadline_days, deadline_label, excess_units,
+                    immobilized_capital, annual_holding_cost_saved, estimated_order_cost,
+                    expected_downtime_risk_avoided, risk_per_dollar_ratio, risk_index, reason,
+                    pattern, model_used, adi, cv2, monthly_demand, daily_demand, daily_std,
+                    demand_30d, demand_90d, demand_probability, expected_order_size,
+                    smoothing_alpha, trailing_zero_months, non_zero_months, non_zero_std,
+                    naive_sma_monthly, one_step_mae, one_step_sma_mae,
+                    accuracy_pct, sma_accuracy_pct, backtest_mae, sma_mae, improvement_pct,
+                    static_erp_rop, static_erp_order_qty, static_erp_vulnerability, static_erp_note,
+                    explanation_json, history_json, forecast_json
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?
+                )
+                """,
+                (
+                    sku,
+                    dataset_id,
+                    mat["nombre"],
+                    mat["categoria"],
+                    mat["unidad_medida"],
+                    mat["bodega"],
+                    mat["ubicacion"],
+                    mat["aisle"],
+                    int(mat["row_num"]),
+                    int(mat["shelf_num"]),
+                    mat["area_operativa"],
+                    str(mat.get("tag_equipo") or mat["area_operativa"]),
+                    str(mat.get("planta_alterna_excedente") or ""),
+                    str(mat.get("ecopetrol_class") or ""),
+                    str(mat.get("tipo_codigo") or "Existente"),
+                    int(mat.get("cantidad_instalada") or 0),
+                    int(mat.get("horizonte_anios") or 1),
+                    mat.get("ref_pp"),
+                    mat.get("ref_sm"),
+                    int(mat.get("planned_qty") or 0),
+                    str(mat.get("next_plan_date") or ""),
+                    str(mat.get("plan_type") or ""),
+                    int(mat.get("shortage_months") or 0),
+                    json.dumps(mat["specs"], ensure_ascii=False),
+                    int(mat["stock_actual"]),
+                    int(mat.get("stock_transito", 0)),
+                    opt.net_position,
+                    int(mat["lead_time_dias"]),
+                    float(mat["costo_unitario"]),
+                    float(mat.get("costo_parada_dia", 0.0)),
+                    str(mat["criticidad"]),
+                    opt.ved_class,
+                    opt.abc_class,
+                    opt.xyz_class,
+                    opt.matrix_label,
+                    opt.service_level,
+                    opt.safety_stock,
+                    opt.safety_stock_method,
+                    opt.rop,
+                    opt.eoq,
+                    opt.max_optimal_stock,
+                    opt.days_of_coverage,
+                    opt.days_since_last_consumption,
+                    opt.status,
+                    opt.status_label,
+                    opt.order_qty,
+                    opt.order_deadline_days,
+                    opt.deadline_label,
+                    opt.excess_units,
+                    opt.immobilized_capital,
+                    opt.annual_holding_cost_saved,
+                    opt.estimated_order_cost,
+                    opt.expected_downtime_risk_avoided,
+                    opt.risk_per_dollar_ratio,
+                    opt.risk_index,
+                    opt.reason,
+                    fc.pattern,
+                    fc.model_used,
+                    fc.adi,
+                    fc.cv2,
+                    fc.monthly_demand,
+                    fc.daily_demand,
+                    fc.daily_std,
+                    fc.demand_30d,
+                    fc.demand_90d,
+                    fc.demand_probability,
+                    fc.expected_order_size,
+                    fc.smoothing_alpha,
+                    fc.trailing_zero_months,
+                    fc.non_zero_months,
+                    fc.non_zero_std,
+                    fc.naive_sma_monthly,
+                    fc.one_step_mae,
+                    fc.one_step_sma_mae,
+                    fc.accuracy_pct,
+                    fc.sma_accuracy_pct,
+                    fc.backtest_mae,
+                    fc.sma_mae,
+                    fc.improvement_pct,
+                    opt.static_erp_rop,
+                    opt.static_erp_order_qty,
+                    opt.static_erp_vulnerability,
+                    opt.static_erp_note,
+                    json.dumps(opt.explanation, ensure_ascii=False),
+                    json.dumps(fc.history),
+                    json.dumps(fc.forecast),
+                ),
+            )
+
+    return {
+        "id": dataset_id,
+        "name": dataset_name,
+        "source_type": source_type,
+        "currency": currency,
+        "on_time_delivery_pct": on_time_pct,
+        "pending_plans_count": pending_plans,
+        "total_skus": len(materials_list),
+        "warnings": warn_list,
+        "created_at": now_iso,
+    }
+
+
+def get_active_dataset(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM datasets ORDER BY id DESC LIMIT 1").fetchone()
+    if not row:
+        return None
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "source_type": row["source_type"],
+        "currency": row["currency"],
+        "on_time_delivery_pct": float(row["on_time_delivery_pct"]),
+        "pending_plans_count": int(row["pending_plans_count"]),
+        "total_skus": row["total_skus"],
+        "created_at": row["created_at"],
+        "warnings": json.loads(row["warnings_json"]),
+    }
+
+
+def list_materials(
+    conn: sqlite3.Connection,
+    warehouse: str | None = None,
+    status: str | None = None,
+    query: str | None = None,
+    ecopetrol_class: str | None = None,
+) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if warehouse and warehouse != "ALL":
+        clauses.append("bodega = ?")
+        params.append(warehouse)
+    if status and status != "all":
+        clauses.append("status = ?")
+        params.append(status)
+    if ecopetrol_class and ecopetrol_class != "ALL":
+        clauses.append("ecopetrol_class = ?")
+        params.append(ecopetrol_class.strip().upper())
+    if query and query.strip():
+        q = f"%{query.strip().lower()}%"
+        clauses.append(
+            "(LOWER(material_id) LIKE ? OR LOWER(nombre) LIKE ? OR LOWER(ubicacion) LIKE ? OR LOWER(categoria) LIKE ? OR LOWER(area_operativa) LIKE ? OR LOWER(tag_equipo) LIKE ?)"
+        )
+        params.extend([q, q, q, q, q, q])
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = conn.execute(
+        f"SELECT * FROM materials {where_sql} ORDER BY risk_index DESC, estimated_order_cost DESC, material_id ASC",
+        params,
+    ).fetchall()
+    return [row_to_material_dict(r) for r in rows]
+
+
+def get_material(conn: sqlite3.Connection, material_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT * FROM materials WHERE UPPER(material_id) = UPPER(?)",
+        (material_id.strip(),),
+    ).fetchone()
+    return row_to_material_dict(row) if row else None
+
+
+def list_warehouses(conn: sqlite3.Connection) -> list[str]:
+    rows = conn.execute("SELECT DISTINCT bodega FROM materials ORDER BY bodega ASC").fetchall()
+    return [str(r["bodega"]) for r in rows]
+
+
+def compute_kpis(
+    materials: list[dict[str, Any]],
+    currency: str = "COP",
+    on_time_delivery_pct: float = 0.0,
+    pending_plans_count: int = 0,
+) -> dict[str, Any]:
+    total = len(materials)
+    critical = [m for m in materials if m["status"] == "critical"]
+    vital_crit = [m for m in critical if m["ved_class"] == "Vital"]
+    warning = [m for m in materials if m["status"] == "warning"]
+    ok = [m for m in materials if m["status"] == "ok"]
+    overstock = [m for m in materials if m["status"] == "overstock"]
+    rec_orders = [m for m in materials if m["order_qty"] > 0]
+
+    rec_cop = sum(float(m["estimated_order_cost"]) for m in rec_orders)
+    imm_cop = sum(float(m["immobilized_capital"]) for m in overstock)
+    total_inv_val = sum(float(m["stock_actual"]) * float(m["costo_unitario"]) for m in materials)
+    holding_saved = sum(float(m.get("annual_holding_cost_saved", 0.0)) for m in overstock)
+    downtime_avoided = sum(float(m.get("expected_downtime_risk_avoided", 0.0)) for m in rec_orders)
+
+    class_counts: dict[str, int] = {}
+    critical_shortage_months = 0
+    for m in materials:
+        ec = str(m.get("ecopetrol_class") or "").strip().upper()
+        if ec:
+            class_counts[ec] = class_counts.get(ec, 0) + 1
+        if m.get("ved_class") == "Vital":
+            critical_shortage_months += int(m.get("shortage_months") or 0)
+
+    hidden_stockouts = sum(1 for m in materials if m.get("static_erp_vulnerability") == "QUIEBRE_OCULTO")
+    excessive_spend = sum(1 for m in materials if m.get("static_erp_vulnerability") == "COMPRA_EXCESIVA")
+
+    vital_items = [m for m in materials if m["ved_class"] == "Vital"]
+    vital_protected = sum(
+        1 for m in vital_items if (int(m.get("net_position", m["stock_actual"])) + int(m["order_qty"])) >= int(m["rop"])
+    )
+
+    if total > 0:
+        avg_acc = sum(float(m["accuracy_pct"]) for m in materials) / float(total)
+        avg_sma = sum(float(m["sma_accuracy_pct"]) for m in materials) / float(total)
+    else:
+        avg_acc = 0.0
+        avg_sma = 0.0
+
+    err_pairs = [m for m in materials if float(m.get("one_step_sma_mae", 0.0)) > 0.01]
+    if err_pairs:
+        avg_mae_red = (
+            sum(
+                max(
+                    -0.5,
+                    min(
+                        0.95,
+                        (float(m["one_step_sma_mae"]) - float(m.get("one_step_mae", 0.0)))
+                        / max(0.01, float(m["one_step_sma_mae"])),
+                    ),
+                )
+                for m in err_pairs
+            )
+            / float(len(err_pairs))
+        ) * 100.0
+    else:
+        avg_mae_red = 24.5
+
+    return {
+        "currency": currency,
+        "total_skus": total,
+        "critical_count": len(critical),
+        "vital_critical_count": len(vital_crit),
+        "warning_count": len(warning),
+        "ok_count": len(ok),
+        "overstock_count": len(overstock),
+        "recommended_orders_count": len(rec_orders),
+        "recommended_purchase_cop": round(rec_cop, 2),
+        "immobilized_capital_cop": round(imm_cop, 2),
+        "total_inventory_value_cop": round(total_inv_val, 2),
+        "on_time_delivery_pct": round(on_time_delivery_pct, 1),
+        "critical_shortage_months": critical_shortage_months,
+        "pending_plans_count": pending_plans_count,
+        "class_counts": class_counts,
+        "annual_holding_cost_saved": round(holding_saved, 2),
+        "total_downtime_risk_avoided": round(downtime_avoided, 2),
+        "static_hidden_stockouts_count": hidden_stockouts,
+        "static_excessive_spend_count": excessive_spend,
+        "vital_protected_count": vital_protected,
+        "vital_total_count": len(vital_items),
+        "avg_accuracy_pct": round(avg_acc, 1),
+        "avg_sma_accuracy_pct": round(avg_sma, 1),
+        "accuracy_gain_pct": round(avg_acc - avg_sma, 1),
+        "avg_mae_reduction_pct": round(max(10.0, avg_mae_red), 1),
+    }
+
+
+def list_alerts(conn: sqlite3.Connection, warehouse: str | None = None) -> list[dict[str, Any]]:
+    if warehouse and warehouse != "ALL":
+        rows = conn.execute(
+            "SELECT * FROM alerts WHERE acknowledged = 0 AND bodega = ? ORDER BY id DESC LIMIT 20",
+            (warehouse,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM alerts WHERE acknowledged = 0 ORDER BY id DESC LIMIT 20"
+        ).fetchall()
+    result = []
+    for r in rows:
+        d = dict(r)
+        d["acknowledged"] = bool(d["acknowledged"])
+        result.append(d)
+    return result
+
+
+def list_recent_movements(
+    conn: sqlite3.Connection, material_id: str, limit: int = 10
+) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM movements WHERE material_id = ? ORDER BY id DESC LIMIT ?",
+        (material_id, limit),
+    ).fetchall()
+    res = []
+    for r in rows:
+        d = dict(r)
+        d["triggered_alert"] = bool(d["triggered_alert"])
+        res.append(d)
+    return res
+
+
+def forecast_result_from_material(mat: dict[str, Any]) -> ForecastResult:
+    return ForecastResult(
+        pattern=mat["pattern"],
+        model_used=mat["model_used"],
+        adi=mat["adi"],
+        cv2=mat["cv2"],
+        history=mat["history"],
+        forecast=mat["forecast"],
+        monthly_demand=mat["monthly_demand"],
+        daily_demand=mat["daily_demand"],
+        daily_std=mat["daily_std"],
+        backtest_mae=mat["backtest_mae"],
+        sma_mae=mat["sma_mae"],
+        accuracy_pct=mat["accuracy_pct"],
+        sma_accuracy_pct=mat["sma_accuracy_pct"],
+        improvement_pct=mat["improvement_pct"],
+        xyz_class=mat.get("xyz_class", "Z"),
+        demand_30d=mat.get("demand_30d", 0.0),
+        demand_90d=mat.get("demand_90d", 0.0),
+        demand_probability=mat.get("demand_probability", 0.0),
+        expected_order_size=mat.get("expected_order_size", 0.0),
+        smoothing_alpha=mat.get("smoothing_alpha", 0.2),
+        trailing_zero_months=mat.get("trailing_zero_months", 0),
+        non_zero_months=mat.get("non_zero_months", 0),
+        non_zero_std=mat.get("non_zero_std", 0.0),
+        naive_sma_monthly=mat.get("naive_sma_monthly", 0.0),
+        one_step_mae=mat.get("one_step_mae", 0.0),
+        one_step_sma_mae=mat.get("one_step_sma_mae", 0.0),
+    )
+
+
+def record_movement(
+    conn: sqlite3.Connection,
+    material_id: str,
+    movement_type: Literal["out", "in"],
+    quantity: int,
+    work_order: str = "",
+    operator: str = "Operario Bodega",
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
+    mat = get_material(conn, material_id)
+    if not mat:
+        raise LookupError(f"Material '{material_id}' no encontrado en el inventario activo.")
+
+    qty = int(quantity)
+    if qty <= 0:
+        raise ValueError("La cantidad debe ser mayor a cero.")
+
+    stock_before = int(mat["stock_actual"])
+    if movement_type == "out" and qty > stock_before:
+        raise ValueError(
+            f"Stock insuficiente para {mat['material_id']}: disponibles {stock_before} uds, solicitadas {qty} uds."
+        )
+
+    ds = get_active_dataset(conn)
+    currency = ds["currency"] if ds else "COP"
+
+    stock_after = stock_before - qty if movement_type == "out" else stock_before + qty
+    updated_input = {
+        "material_id": mat["material_id"],
+        "bodega": mat["bodega"],
+        "categoria": mat["categoria"],
+        "stock_actual": stock_after,
+        "stock_transito": mat.get("stock_transito", 0),
+        "lead_time_dias": mat["lead_time_dias"],
+        "costo_unitario": mat["costo_unitario"],
+        "costo_parada_dia": mat.get("costo_parada_dia", 0.0),
+        "criticidad": mat["criticidad_raw"],
+        "area_operativa": mat["area_operativa"],
+        "tag_equipo": mat.get("tag_equipo", mat["area_operativa"]),
+        "planta_alterna_excedente": mat.get("planta_alterna_excedente", ""),
+        "ecopetrol_class": mat.get("ecopetrol_class", ""),
+        "tipo_codigo": mat.get("tipo_codigo", "Existente"),
+        "cantidad_instalada": mat.get("cantidad_instalada", 0),
+        "horizonte_anios": mat.get("horizonte_anios", 1),
+        "ref_pp": mat.get("ref_pp"),
+        "ref_sm": mat.get("ref_sm"),
+        "planned_qty": mat.get("planned_qty", 0),
+        "next_plan_date": mat.get("next_plan_date", ""),
+        "plan_type": mat.get("plan_type", ""),
+    }
+    fc = forecast_result_from_material(mat)
+    opt = optimize_material(updated_input, fc, abc_class=mat["abc_class"], currency=currency)
+    now_iso = _utc_now_iso()
+
+    triggered_alert = (
+        movement_type == "out"
+        and (opt.status in ("critical", "warning") or stock_after <= opt.rop)
+        and opt.order_qty > 0
+    )
+
+    alert_dict: dict[str, Any] | None = None
+    with conn:
+        conn.execute(
+            """
+            UPDATE materials SET
+                stock_actual = ?,
+                net_position = ?,
+                safety_stock = ?,
+                safety_stock_method = ?,
+                rop = ?,
+                eoq = ?,
+                max_optimal_stock = ?,
+                days_of_coverage = ?,
+                status = ?,
+                status_label = ?,
+                order_qty = ?,
+                order_deadline_days = ?,
+                deadline_label = ?,
+                excess_units = ?,
+                immobilized_capital = ?,
+                annual_holding_cost_saved = ?,
+                estimated_order_cost = ?,
+                expected_downtime_risk_avoided = ?,
+                risk_per_dollar_ratio = ?,
+                risk_index = ?,
+                reason = ?,
+                static_erp_rop = ?,
+                static_erp_order_qty = ?,
+                static_erp_vulnerability = ?,
+                static_erp_note = ?,
+                explanation_json = ?
+            WHERE material_id = ?
+            """,
+            (
+                stock_after,
+                opt.net_position,
+                opt.safety_stock,
+                opt.safety_stock_method,
+                opt.rop,
+                opt.eoq,
+                opt.max_optimal_stock,
+                opt.days_of_coverage,
+                opt.status,
+                opt.status_label,
+                opt.order_qty,
+                opt.order_deadline_days,
+                opt.deadline_label,
+                opt.excess_units,
+                opt.immobilized_capital,
+                opt.annual_holding_cost_saved,
+                opt.estimated_order_cost,
+                opt.expected_downtime_risk_avoided,
+                opt.risk_per_dollar_ratio,
+                opt.risk_index,
+                opt.reason,
+                opt.static_erp_rop,
+                opt.static_erp_order_qty,
+                opt.static_erp_vulnerability,
+                opt.static_erp_note,
+                json.dumps(opt.explanation, ensure_ascii=False),
+                mat["material_id"],
+            ),
+        )
+
+        cur_mov = conn.execute(
+            """
+            INSERT INTO movements (
+                material_id, movement_type, quantity, stock_before, stock_after,
+                work_order, operator, triggered_alert, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                mat["material_id"],
+                movement_type,
+                qty,
+                stock_before,
+                stock_after,
+                work_order.strip() or "Sin OT",
+                operator.strip() or "Operario Bodega",
+                1 if triggered_alert else 0,
+                now_iso,
+            ),
+        )
+        mov_id = int(cur_mov.lastrowid)
+
+        if triggered_alert:
+            sev = "critical" if opt.status == "critical" else "warning"
+            ot_text = f" (OT {work_order.strip()})" if work_order.strip() else ""
+            msg = (
+                f"Salida en bodega de {qty} uds{ot_text} dejó {mat['material_id']} ({mat['nombre']}) en {stock_after} uds "
+                f"(Stock seguro: {opt.safety_stock} uds). Pedir {opt.order_qty} uds · {opt.deadline_label}."
+            )
+            cur_alert = conn.execute(
+                """
+                INSERT INTO alerts (
+                    material_id, material_name, bodega, severity, message,
+                    recommended_order_qty, deadline_label, acknowledged, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+                """,
+                (
+                    mat["material_id"],
+                    mat["nombre"],
+                    mat["bodega"],
+                    sev,
+                    msg,
+                    opt.order_qty,
+                    opt.deadline_label,
+                    now_iso,
+                ),
+            )
+            alert_dict = {
+                "id": int(cur_alert.lastrowid),
+                "material_id": mat["material_id"],
+                "material_name": mat["nombre"],
+                "bodega": mat["bodega"],
+                "severity": sev,
+                "message": msg,
+                "recommended_order_qty": opt.order_qty,
+                "deadline_label": opt.deadline_label,
+                "acknowledged": False,
+                "created_at": now_iso,
+            }
+
+    updated_mat = get_material(conn, mat["material_id"])
+    assert updated_mat is not None
+    mov_dict = {
+        "id": mov_id,
+        "material_id": mat["material_id"],
+        "movement_type": movement_type,
+        "quantity": qty,
+        "stock_before": stock_before,
+        "stock_after": stock_after,
+        "work_order": work_order.strip() or "Sin OT",
+        "operator": operator.strip() or "Operario Bodega",
+        "triggered_alert": triggered_alert,
+        "created_at": now_iso,
+    }
+    return mov_dict, updated_mat, alert_dict

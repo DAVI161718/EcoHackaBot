@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      (function () {
+        try {
+          var m = localStorage.getItem("kronos_color_mode") === "dark" ? "dark" : "light";
+          document.documentElement.setAttribute("data-mode", m);
+          if (m === "dark") {
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute("content", "#0d0f12");
+          }
+        } catch (e) {
+          document.documentElement.setAttribute("data-mode", "light");
+        }
+      })();
+    </script>
+    <link rel="icon" type="image/png" href="/kronos-icon-ecopetrol.png" />
+    <title>KRONOS · Repuestos a Tiempo — Ecopetrol / Econova</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

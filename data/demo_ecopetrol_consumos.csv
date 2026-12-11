@@ -1,0 +1,577 @@
+﻿material_id,fecha,cantidad_consumida,bodega
+VAL-CR-408,2025-01-15,1,Refinería Cartagena · B-02
+VAL-CR-408,2025-02-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2025-03-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2025-04-15,2,Refinería Cartagena · B-02
+VAL-CR-408,2025-05-15,1,Refinería Cartagena · B-02
+VAL-CR-408,2025-06-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2025-07-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2025-08-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2025-09-15,1,Refinería Cartagena · B-02
+VAL-CR-408,2025-10-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2025-11-15,2,Refinería Cartagena · B-02
+VAL-CR-408,2025-12-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2026-01-15,3,Refinería Cartagena · B-02
+VAL-CR-408,2026-02-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2026-03-15,2,Refinería Cartagena · B-02
+VAL-CR-408,2026-04-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2026-05-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2026-06-15,1,Refinería Cartagena · B-02
+VAL-CR-408,2026-07-15,2,Refinería Cartagena · B-02
+VAL-CR-408,2026-08-15,0,Refinería Cartagena · B-02
+VAL-CR-408,2026-09-15,2,Refinería Cartagena · B-02
+VAL-CR-408,2026-10-15,1,Refinería Cartagena · B-02
+VAL-CR-408,2026-11-15,2,Refinería Cartagena · B-02
+VAL-CR-408,2026-12-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2025-01-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2025-02-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2025-03-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2025-04-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2025-05-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2025-06-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2025-07-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2025-08-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2025-09-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2025-10-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2025-11-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2025-12-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2026-01-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2026-02-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2026-03-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2026-04-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2026-05-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2026-06-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2026-07-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2026-08-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2026-09-15,2,Refinería Cartagena · B-02
+SEL-MK-912,2026-10-15,1,Refinería Cartagena · B-02
+SEL-MK-912,2026-11-15,0,Refinería Cartagena · B-02
+SEL-MK-912,2026-12-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-01-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-02-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-03-15,5,Refinería Cartagena · B-02
+ROD-SKF-631,2025-04-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-05-15,1,Refinería Cartagena · B-02
+ROD-SKF-631,2025-06-15,3,Refinería Cartagena · B-02
+ROD-SKF-631,2025-07-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-08-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-09-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-10-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-11-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2025-12-15,1,Refinería Cartagena · B-02
+ROD-SKF-631,2026-01-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2026-02-15,3,Refinería Cartagena · B-02
+ROD-SKF-631,2026-03-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2026-04-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2026-05-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2026-06-15,3,Refinería Cartagena · B-02
+ROD-SKF-631,2026-07-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2026-08-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2026-09-15,0,Refinería Cartagena · B-02
+ROD-SKF-631,2026-10-15,3,Refinería Cartagena · B-02
+ROD-SKF-631,2026-11-15,5,Refinería Cartagena · B-02
+ROD-SKF-631,2026-12-15,0,Refinería Cartagena · B-02
+SEN-PT-204,2025-01-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2025-02-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2025-03-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2025-04-15,1,Refinería Cartagena · B-02
+SEN-PT-204,2025-05-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2025-06-15,3,Refinería Cartagena · B-02
+SEN-PT-204,2025-07-15,3,Refinería Cartagena · B-02
+SEN-PT-204,2025-08-15,3,Refinería Cartagena · B-02
+SEN-PT-204,2025-09-15,1,Refinería Cartagena · B-02
+SEN-PT-204,2025-10-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2025-11-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2025-12-15,1,Refinería Cartagena · B-02
+SEN-PT-204,2026-01-15,3,Refinería Cartagena · B-02
+SEN-PT-204,2026-02-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2026-03-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2026-04-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2026-05-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2026-06-15,1,Refinería Cartagena · B-02
+SEN-PT-204,2026-07-15,3,Refinería Cartagena · B-02
+SEN-PT-204,2026-08-15,3,Refinería Cartagena · B-02
+SEN-PT-204,2026-09-15,1,Refinería Cartagena · B-02
+SEN-PT-204,2026-10-15,1,Refinería Cartagena · B-02
+SEN-PT-204,2026-11-15,2,Refinería Cartagena · B-02
+SEN-PT-204,2026-12-15,2,Refinería Cartagena · B-02
+ACT-NEU-05,2025-01-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2025-02-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2025-03-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2025-04-15,0,Refinería Cartagena · B-02
+ACT-NEU-05,2025-05-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2025-06-15,2,Refinería Cartagena · B-02
+ACT-NEU-05,2025-07-15,2,Refinería Cartagena · B-02
+ACT-NEU-05,2025-08-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2025-09-15,0,Refinería Cartagena · B-02
+ACT-NEU-05,2025-10-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2025-11-15,2,Refinería Cartagena · B-02
+ACT-NEU-05,2025-12-15,0,Refinería Cartagena · B-02
+ACT-NEU-05,2026-01-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2026-02-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2026-03-15,2,Refinería Cartagena · B-02
+ACT-NEU-05,2026-04-15,2,Refinería Cartagena · B-02
+ACT-NEU-05,2026-05-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2026-06-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2026-07-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2026-08-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2026-09-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2026-10-15,1,Refinería Cartagena · B-02
+ACT-NEU-05,2026-11-15,2,Refinería Cartagena · B-02
+ACT-NEU-05,2026-12-15,1,Refinería Cartagena · B-02
+FIL-HY-112,2025-01-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2025-02-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2025-03-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2025-04-15,1,Refinería Cartagena · B-02
+FIL-HY-112,2025-05-15,1,Refinería Cartagena · B-02
+FIL-HY-112,2025-06-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2025-07-15,1,Refinería Cartagena · B-02
+FIL-HY-112,2025-08-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2025-09-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2025-10-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2025-11-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2025-12-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-01-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-02-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-03-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-04-15,1,Refinería Cartagena · B-02
+FIL-HY-112,2026-05-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-06-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-07-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-08-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-09-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-10-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-11-15,0,Refinería Cartagena · B-02
+FIL-HY-112,2026-12-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2025-01-15,1,Refinería Cartagena · B-02
+EMP-ES-209,2025-02-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2025-03-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2025-04-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2025-05-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2025-06-15,1,Refinería Cartagena · B-02
+EMP-ES-209,2025-07-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2025-08-15,1,Refinería Cartagena · B-02
+EMP-ES-209,2025-09-15,1,Refinería Cartagena · B-02
+EMP-ES-209,2025-10-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2025-11-15,2,Refinería Cartagena · B-02
+EMP-ES-209,2025-12-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-01-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-02-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-03-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-04-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-05-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-06-15,1,Refinería Cartagena · B-02
+EMP-ES-209,2026-07-15,2,Refinería Cartagena · B-02
+EMP-ES-209,2026-08-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-09-15,1,Refinería Cartagena · B-02
+EMP-ES-209,2026-10-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-11-15,0,Refinería Cartagena · B-02
+EMP-ES-209,2026-12-15,1,Refinería Cartagena · B-02
+TOR-A193-88,2025-01-15,2,Refinería Cartagena · B-02
+TOR-A193-88,2025-02-15,2,Refinería Cartagena · B-02
+TOR-A193-88,2025-03-15,9,Refinería Cartagena · B-02
+TOR-A193-88,2025-04-15,9,Refinería Cartagena · B-02
+TOR-A193-88,2025-05-15,1,Refinería Cartagena · B-02
+TOR-A193-88,2025-06-15,1,Refinería Cartagena · B-02
+TOR-A193-88,2025-07-15,2,Refinería Cartagena · B-02
+TOR-A193-88,2025-08-15,9,Refinería Cartagena · B-02
+TOR-A193-88,2025-09-15,6,Refinería Cartagena · B-02
+TOR-A193-88,2025-10-15,2,Refinería Cartagena · B-02
+TOR-A193-88,2025-11-15,3,Refinería Cartagena · B-02
+TOR-A193-88,2025-12-15,6,Refinería Cartagena · B-02
+TOR-A193-88,2026-01-15,6,Refinería Cartagena · B-02
+TOR-A193-88,2026-02-15,3,Refinería Cartagena · B-02
+TOR-A193-88,2026-03-15,2,Refinería Cartagena · B-02
+TOR-A193-88,2026-04-15,1,Refinería Cartagena · B-02
+TOR-A193-88,2026-05-15,1,Refinería Cartagena · B-02
+TOR-A193-88,2026-06-15,1,Refinería Cartagena · B-02
+TOR-A193-88,2026-07-15,6,Refinería Cartagena · B-02
+TOR-A193-88,2026-08-15,1,Refinería Cartagena · B-02
+TOR-A193-88,2026-09-15,2,Refinería Cartagena · B-02
+TOR-A193-88,2026-10-15,1,Refinería Cartagena · B-02
+TOR-A193-88,2026-11-15,2,Refinería Cartagena · B-02
+TOR-A193-88,2026-12-15,9,Refinería Cartagena · B-02
+BMB-DOS-310,2025-01-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2025-02-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2025-03-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2025-04-15,1,Refinería Cartagena · B-02
+BMB-DOS-310,2025-05-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2025-06-15,1,Refinería Cartagena · B-02
+BMB-DOS-310,2025-07-15,1,Refinería Cartagena · B-02
+BMB-DOS-310,2025-08-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2025-09-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2025-10-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2025-11-15,1,Refinería Cartagena · B-02
+BMB-DOS-310,2025-12-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2026-01-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2026-02-15,1,Refinería Cartagena · B-02
+BMB-DOS-310,2026-03-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2026-04-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2026-05-15,1,Refinería Cartagena · B-02
+BMB-DOS-310,2026-06-15,2,Refinería Cartagena · B-02
+BMB-DOS-310,2026-07-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2026-08-15,1,Refinería Cartagena · B-02
+BMB-DOS-310,2026-09-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2026-10-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2026-11-15,0,Refinería Cartagena · B-02
+BMB-DOS-310,2026-12-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-01-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-02-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-03-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-04-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-05-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-06-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-07-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-08-15,5,Refinería Cartagena · B-02
+REL-PRO-770,2025-09-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2025-10-15,3,Refinería Cartagena · B-02
+REL-PRO-770,2025-11-15,1,Refinería Cartagena · B-02
+REL-PRO-770,2025-12-15,1,Refinería Cartagena · B-02
+REL-PRO-770,2026-01-15,3,Refinería Cartagena · B-02
+REL-PRO-770,2026-02-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2026-03-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2026-04-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2026-05-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2026-06-15,5,Refinería Cartagena · B-02
+REL-PRO-770,2026-07-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2026-08-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2026-09-15,1,Refinería Cartagena · B-02
+REL-PRO-770,2026-10-15,5,Refinería Cartagena · B-02
+REL-PRO-770,2026-11-15,0,Refinería Cartagena · B-02
+REL-PRO-770,2026-12-15,0,Refinería Cartagena · B-02
+TER-TK-105,2025-01-15,0,Refinería Cartagena · B-02
+TER-TK-105,2025-02-15,2,Refinería Cartagena · B-02
+TER-TK-105,2025-03-15,0,Refinería Cartagena · B-02
+TER-TK-105,2025-04-15,1,Refinería Cartagena · B-02
+TER-TK-105,2025-05-15,1,Refinería Cartagena · B-02
+TER-TK-105,2025-06-15,1,Refinería Cartagena · B-02
+TER-TK-105,2025-07-15,0,Refinería Cartagena · B-02
+TER-TK-105,2025-08-15,2,Refinería Cartagena · B-02
+TER-TK-105,2025-09-15,1,Refinería Cartagena · B-02
+TER-TK-105,2025-10-15,0,Refinería Cartagena · B-02
+TER-TK-105,2025-11-15,0,Refinería Cartagena · B-02
+TER-TK-105,2025-12-15,1,Refinería Cartagena · B-02
+TER-TK-105,2026-01-15,1,Refinería Cartagena · B-02
+TER-TK-105,2026-02-15,1,Refinería Cartagena · B-02
+TER-TK-105,2026-03-15,0,Refinería Cartagena · B-02
+TER-TK-105,2026-04-15,1,Refinería Cartagena · B-02
+TER-TK-105,2026-05-15,2,Refinería Cartagena · B-02
+TER-TK-105,2026-06-15,2,Refinería Cartagena · B-02
+TER-TK-105,2026-07-15,0,Refinería Cartagena · B-02
+TER-TK-105,2026-08-15,1,Refinería Cartagena · B-02
+TER-TK-105,2026-09-15,1,Refinería Cartagena · B-02
+TER-TK-105,2026-10-15,1,Refinería Cartagena · B-02
+TER-TK-105,2026-11-15,1,Refinería Cartagena · B-02
+TER-TK-105,2026-12-15,1,Refinería Cartagena · B-02
+ACO-FLE-502,2025-01-15,2,Refinería Cartagena · B-02
+ACO-FLE-502,2025-02-15,2,Refinería Cartagena · B-02
+ACO-FLE-502,2025-03-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2025-04-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2025-05-15,1,Refinería Cartagena · B-02
+ACO-FLE-502,2025-06-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2025-07-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2025-08-15,2,Refinería Cartagena · B-02
+ACO-FLE-502,2025-09-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2025-10-15,1,Refinería Cartagena · B-02
+ACO-FLE-502,2025-11-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2025-12-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2026-01-15,1,Refinería Cartagena · B-02
+ACO-FLE-502,2026-02-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2026-03-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2026-04-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2026-05-15,1,Refinería Cartagena · B-02
+ACO-FLE-502,2026-06-15,2,Refinería Cartagena · B-02
+ACO-FLE-502,2026-07-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2026-08-15,1,Refinería Cartagena · B-02
+ACO-FLE-502,2026-09-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2026-10-15,0,Refinería Cartagena · B-02
+ACO-FLE-502,2026-11-15,1,Refinería Cartagena · B-02
+ACO-FLE-502,2026-12-15,0,Refinería Cartagena · B-02
+VAL-SEG-801,2025-01-15,2,Barrancabermeja · B-01
+VAL-SEG-801,2025-02-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2025-03-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2025-04-15,1,Barrancabermeja · B-01
+VAL-SEG-801,2025-05-15,2,Barrancabermeja · B-01
+VAL-SEG-801,2025-06-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2025-07-15,1,Barrancabermeja · B-01
+VAL-SEG-801,2025-08-15,1,Barrancabermeja · B-01
+VAL-SEG-801,2025-09-15,1,Barrancabermeja · B-01
+VAL-SEG-801,2025-10-15,1,Barrancabermeja · B-01
+VAL-SEG-801,2025-11-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2025-12-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2026-01-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2026-02-15,2,Barrancabermeja · B-01
+VAL-SEG-801,2026-03-15,2,Barrancabermeja · B-01
+VAL-SEG-801,2026-04-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2026-05-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2026-06-15,2,Barrancabermeja · B-01
+VAL-SEG-801,2026-07-15,2,Barrancabermeja · B-01
+VAL-SEG-801,2026-08-15,0,Barrancabermeja · B-01
+VAL-SEG-801,2026-09-15,1,Barrancabermeja · B-01
+VAL-SEG-801,2026-10-15,1,Barrancabermeja · B-01
+VAL-SEG-801,2026-11-15,1,Barrancabermeja · B-01
+VAL-SEG-801,2026-12-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2025-01-15,1,Barrancabermeja · B-01
+IMP-BMB-415,2025-02-15,1,Barrancabermeja · B-01
+IMP-BMB-415,2025-03-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2025-04-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2025-05-15,1,Barrancabermeja · B-01
+IMP-BMB-415,2025-06-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2025-07-15,3,Barrancabermeja · B-01
+IMP-BMB-415,2025-08-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2025-09-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2025-10-15,3,Barrancabermeja · B-01
+IMP-BMB-415,2025-11-15,5,Barrancabermeja · B-01
+IMP-BMB-415,2025-12-15,3,Barrancabermeja · B-01
+IMP-BMB-415,2026-01-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2026-02-15,3,Barrancabermeja · B-01
+IMP-BMB-415,2026-03-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2026-04-15,1,Barrancabermeja · B-01
+IMP-BMB-415,2026-05-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2026-06-15,1,Barrancabermeja · B-01
+IMP-BMB-415,2026-07-15,0,Barrancabermeja · B-01
+IMP-BMB-415,2026-08-15,3,Barrancabermeja · B-01
+IMP-BMB-415,2026-09-15,3,Barrancabermeja · B-01
+IMP-BMB-415,2026-10-15,3,Barrancabermeja · B-01
+IMP-BMB-415,2026-11-15,1,Barrancabermeja · B-01
+IMP-BMB-415,2026-12-15,0,Barrancabermeja · B-01
+PLC-MOD-118,2025-01-15,0,Barrancabermeja · B-01
+PLC-MOD-118,2025-02-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2025-03-15,2,Barrancabermeja · B-01
+PLC-MOD-118,2025-04-15,2,Barrancabermeja · B-01
+PLC-MOD-118,2025-05-15,2,Barrancabermeja · B-01
+PLC-MOD-118,2025-06-15,2,Barrancabermeja · B-01
+PLC-MOD-118,2025-07-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2025-08-15,2,Barrancabermeja · B-01
+PLC-MOD-118,2025-09-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2025-10-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2025-11-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2025-12-15,2,Barrancabermeja · B-01
+PLC-MOD-118,2026-01-15,0,Barrancabermeja · B-01
+PLC-MOD-118,2026-02-15,0,Barrancabermeja · B-01
+PLC-MOD-118,2026-03-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2026-04-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2026-05-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2026-06-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2026-07-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2026-08-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2026-09-15,2,Barrancabermeja · B-01
+PLC-MOD-118,2026-10-15,2,Barrancabermeja · B-01
+PLC-MOD-118,2026-11-15,1,Barrancabermeja · B-01
+PLC-MOD-118,2026-12-15,2,Barrancabermeja · B-01
+COR-TRA-090,2025-01-15,4,Barrancabermeja · B-01
+COR-TRA-090,2025-02-15,2,Barrancabermeja · B-01
+COR-TRA-090,2025-03-15,3,Barrancabermeja · B-01
+COR-TRA-090,2025-04-15,3,Barrancabermeja · B-01
+COR-TRA-090,2025-05-15,2,Barrancabermeja · B-01
+COR-TRA-090,2025-06-15,2,Barrancabermeja · B-01
+COR-TRA-090,2025-07-15,3,Barrancabermeja · B-01
+COR-TRA-090,2025-08-15,3,Barrancabermeja · B-01
+COR-TRA-090,2025-09-15,2,Barrancabermeja · B-01
+COR-TRA-090,2025-10-15,2,Barrancabermeja · B-01
+COR-TRA-090,2025-11-15,3,Barrancabermeja · B-01
+COR-TRA-090,2025-12-15,1,Barrancabermeja · B-01
+COR-TRA-090,2026-01-15,3,Barrancabermeja · B-01
+COR-TRA-090,2026-02-15,2,Barrancabermeja · B-01
+COR-TRA-090,2026-03-15,2,Barrancabermeja · B-01
+COR-TRA-090,2026-04-15,2,Barrancabermeja · B-01
+COR-TRA-090,2026-05-15,2,Barrancabermeja · B-01
+COR-TRA-090,2026-06-15,1,Barrancabermeja · B-01
+COR-TRA-090,2026-07-15,3,Barrancabermeja · B-01
+COR-TRA-090,2026-08-15,2,Barrancabermeja · B-01
+COR-TRA-090,2026-09-15,2,Barrancabermeja · B-01
+COR-TRA-090,2026-10-15,3,Barrancabermeja · B-01
+COR-TRA-090,2026-11-15,2,Barrancabermeja · B-01
+COR-TRA-090,2026-12-15,2,Barrancabermeja · B-01
+MAN-CAR-305,2025-01-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2025-02-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2025-03-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2025-04-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2025-05-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2025-06-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2025-07-15,2,Barrancabermeja · B-01
+MAN-CAR-305,2025-08-15,1,Barrancabermeja · B-01
+MAN-CAR-305,2025-09-15,1,Barrancabermeja · B-01
+MAN-CAR-305,2025-10-15,1,Barrancabermeja · B-01
+MAN-CAR-305,2025-11-15,1,Barrancabermeja · B-01
+MAN-CAR-305,2025-12-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-01-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-02-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-03-15,1,Barrancabermeja · B-01
+MAN-CAR-305,2026-04-15,1,Barrancabermeja · B-01
+MAN-CAR-305,2026-05-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-06-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-07-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-08-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-09-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-10-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-11-15,0,Barrancabermeja · B-01
+MAN-CAR-305,2026-12-15,0,Barrancabermeja · B-01
+CAB-INS-220,2025-01-15,12,Barrancabermeja · B-01
+CAB-INS-220,2025-02-15,2,Barrancabermeja · B-01
+CAB-INS-220,2025-03-15,6,Barrancabermeja · B-01
+CAB-INS-220,2025-04-15,3,Barrancabermeja · B-01
+CAB-INS-220,2025-05-15,3,Barrancabermeja · B-01
+CAB-INS-220,2025-06-15,1,Barrancabermeja · B-01
+CAB-INS-220,2025-07-15,1,Barrancabermeja · B-01
+CAB-INS-220,2025-08-15,2,Barrancabermeja · B-01
+CAB-INS-220,2025-09-15,1,Barrancabermeja · B-01
+CAB-INS-220,2025-10-15,2,Barrancabermeja · B-01
+CAB-INS-220,2025-11-15,3,Barrancabermeja · B-01
+CAB-INS-220,2025-12-15,2,Barrancabermeja · B-01
+CAB-INS-220,2026-01-15,1,Barrancabermeja · B-01
+CAB-INS-220,2026-02-15,2,Barrancabermeja · B-01
+CAB-INS-220,2026-03-15,1,Barrancabermeja · B-01
+CAB-INS-220,2026-04-15,3,Barrancabermeja · B-01
+CAB-INS-220,2026-05-15,1,Barrancabermeja · B-01
+CAB-INS-220,2026-06-15,2,Barrancabermeja · B-01
+CAB-INS-220,2026-07-15,3,Barrancabermeja · B-01
+CAB-INS-220,2026-08-15,1,Barrancabermeja · B-01
+CAB-INS-220,2026-09-15,3,Barrancabermeja · B-01
+CAB-INS-220,2026-10-15,1,Barrancabermeja · B-01
+CAB-INS-220,2026-11-15,2,Barrancabermeja · B-01
+CAB-INS-220,2026-12-15,1,Barrancabermeja · B-01
+ACT-MOT-610,2025-01-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2025-02-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2025-03-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2025-04-15,1,Oleoducto Central · B-04
+ACT-MOT-610,2025-05-15,2,Oleoducto Central · B-04
+ACT-MOT-610,2025-06-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2025-07-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2025-08-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2025-09-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2025-10-15,1,Oleoducto Central · B-04
+ACT-MOT-610,2025-11-15,2,Oleoducto Central · B-04
+ACT-MOT-610,2025-12-15,2,Oleoducto Central · B-04
+ACT-MOT-610,2026-01-15,1,Oleoducto Central · B-04
+ACT-MOT-610,2026-02-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2026-03-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2026-04-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2026-05-15,1,Oleoducto Central · B-04
+ACT-MOT-610,2026-06-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2026-07-15,2,Oleoducto Central · B-04
+ACT-MOT-610,2026-08-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2026-09-15,0,Oleoducto Central · B-04
+ACT-MOT-610,2026-10-15,1,Oleoducto Central · B-04
+ACT-MOT-610,2026-11-15,2,Oleoducto Central · B-04
+ACT-MOT-610,2026-12-15,0,Oleoducto Central · B-04
+MED-COR-142,2025-01-15,0,Oleoducto Central · B-04
+MED-COR-142,2025-02-15,0,Oleoducto Central · B-04
+MED-COR-142,2025-03-15,2,Oleoducto Central · B-04
+MED-COR-142,2025-04-15,0,Oleoducto Central · B-04
+MED-COR-142,2025-05-15,1,Oleoducto Central · B-04
+MED-COR-142,2025-06-15,1,Oleoducto Central · B-04
+MED-COR-142,2025-07-15,0,Oleoducto Central · B-04
+MED-COR-142,2025-08-15,2,Oleoducto Central · B-04
+MED-COR-142,2025-09-15,1,Oleoducto Central · B-04
+MED-COR-142,2025-10-15,2,Oleoducto Central · B-04
+MED-COR-142,2025-11-15,0,Oleoducto Central · B-04
+MED-COR-142,2025-12-15,0,Oleoducto Central · B-04
+MED-COR-142,2026-01-15,0,Oleoducto Central · B-04
+MED-COR-142,2026-02-15,0,Oleoducto Central · B-04
+MED-COR-142,2026-03-15,0,Oleoducto Central · B-04
+MED-COR-142,2026-04-15,2,Oleoducto Central · B-04
+MED-COR-142,2026-05-15,0,Oleoducto Central · B-04
+MED-COR-142,2026-06-15,1,Oleoducto Central · B-04
+MED-COR-142,2026-07-15,2,Oleoducto Central · B-04
+MED-COR-142,2026-08-15,0,Oleoducto Central · B-04
+MED-COR-142,2026-09-15,2,Oleoducto Central · B-04
+MED-COR-142,2026-10-15,0,Oleoducto Central · B-04
+MED-COR-142,2026-11-15,1,Oleoducto Central · B-04
+MED-COR-142,2026-12-15,0,Oleoducto Central · B-04
+PIG-COP-075,2025-01-15,4,Oleoducto Central · B-04
+PIG-COP-075,2025-02-15,2,Oleoducto Central · B-04
+PIG-COP-075,2025-03-15,2,Oleoducto Central · B-04
+PIG-COP-075,2025-04-15,2,Oleoducto Central · B-04
+PIG-COP-075,2025-05-15,1,Oleoducto Central · B-04
+PIG-COP-075,2025-06-15,2,Oleoducto Central · B-04
+PIG-COP-075,2025-07-15,4,Oleoducto Central · B-04
+PIG-COP-075,2025-08-15,2,Oleoducto Central · B-04
+PIG-COP-075,2025-09-15,3,Oleoducto Central · B-04
+PIG-COP-075,2025-10-15,3,Oleoducto Central · B-04
+PIG-COP-075,2025-11-15,2,Oleoducto Central · B-04
+PIG-COP-075,2025-12-15,1,Oleoducto Central · B-04
+PIG-COP-075,2026-01-15,4,Oleoducto Central · B-04
+PIG-COP-075,2026-02-15,2,Oleoducto Central · B-04
+PIG-COP-075,2026-03-15,2,Oleoducto Central · B-04
+PIG-COP-075,2026-04-15,3,Oleoducto Central · B-04
+PIG-COP-075,2026-05-15,2,Oleoducto Central · B-04
+PIG-COP-075,2026-06-15,2,Oleoducto Central · B-04
+PIG-COP-075,2026-07-15,3,Oleoducto Central · B-04
+PIG-COP-075,2026-08-15,2,Oleoducto Central · B-04
+PIG-COP-075,2026-09-15,2,Oleoducto Central · B-04
+PIG-COP-075,2026-10-15,2,Oleoducto Central · B-04
+PIG-COP-075,2026-11-15,1,Oleoducto Central · B-04
+PIG-COP-075,2026-12-15,2,Oleoducto Central · B-04
+KIT-RET-390,2025-01-15,1,Oleoducto Central · B-04
+KIT-RET-390,2025-02-15,6,Oleoducto Central · B-04
+KIT-RET-390,2025-03-15,2,Oleoducto Central · B-04
+KIT-RET-390,2025-04-15,6,Oleoducto Central · B-04
+KIT-RET-390,2025-05-15,3,Oleoducto Central · B-04
+KIT-RET-390,2025-06-15,3,Oleoducto Central · B-04
+KIT-RET-390,2025-07-15,2,Oleoducto Central · B-04
+KIT-RET-390,2025-08-15,6,Oleoducto Central · B-04
+KIT-RET-390,2025-09-15,1,Oleoducto Central · B-04
+KIT-RET-390,2025-10-15,1,Oleoducto Central · B-04
+KIT-RET-390,2025-11-15,3,Oleoducto Central · B-04
+KIT-RET-390,2025-12-15,2,Oleoducto Central · B-04
+KIT-RET-390,2026-01-15,3,Oleoducto Central · B-04
+KIT-RET-390,2026-02-15,2,Oleoducto Central · B-04
+KIT-RET-390,2026-03-15,3,Oleoducto Central · B-04
+KIT-RET-390,2026-04-15,2,Oleoducto Central · B-04
+KIT-RET-390,2026-05-15,6,Oleoducto Central · B-04
+KIT-RET-390,2026-06-15,2,Oleoducto Central · B-04
+KIT-RET-390,2026-07-15,6,Oleoducto Central · B-04
+KIT-RET-390,2026-08-15,2,Oleoducto Central · B-04
+KIT-RET-390,2026-09-15,2,Oleoducto Central · B-04
+KIT-RET-390,2026-10-15,1,Oleoducto Central · B-04
+KIT-RET-390,2026-11-15,1,Oleoducto Central · B-04
+KIT-RET-390,2026-12-15,1,Oleoducto Central · B-04
+ANO-SAC-510,2025-01-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2025-02-15,1,Oleoducto Central · B-04
+ANO-SAC-510,2025-03-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2025-04-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2025-05-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2025-06-15,1,Oleoducto Central · B-04
+ANO-SAC-510,2025-07-15,2,Oleoducto Central · B-04
+ANO-SAC-510,2025-08-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2025-09-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2025-10-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2025-11-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2025-12-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-01-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-02-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-03-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-04-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-05-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-06-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-07-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-08-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-09-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-10-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-11-15,0,Oleoducto Central · B-04
+ANO-SAC-510,2026-12-15,0,Oleoducto Central · B-04
+TRA-COR-288,2025-01-15,2,Oleoducto Central · B-04
+TRA-COR-288,2025-02-15,1,Oleoducto Central · B-04
+TRA-COR-288,2025-03-15,1,Oleoducto Central · B-04
+TRA-COR-288,2025-04-15,0,Oleoducto Central · B-04
+TRA-COR-288,2025-05-15,2,Oleoducto Central · B-04
+TRA-COR-288,2025-06-15,1,Oleoducto Central · B-04
+TRA-COR-288,2025-07-15,2,Oleoducto Central · B-04
+TRA-COR-288,2025-08-15,1,Oleoducto Central · B-04
+TRA-COR-288,2025-09-15,1,Oleoducto Central · B-04
+TRA-COR-288,2025-10-15,1,Oleoducto Central · B-04
+TRA-COR-288,2025-11-15,1,Oleoducto Central · B-04
+TRA-COR-288,2025-12-15,0,Oleoducto Central · B-04
+TRA-COR-288,2026-01-15,2,Oleoducto Central · B-04
+TRA-COR-288,2026-02-15,1,Oleoducto Central · B-04
+TRA-COR-288,2026-03-15,2,Oleoducto Central · B-04
+TRA-COR-288,2026-04-15,1,Oleoducto Central · B-04
+TRA-COR-288,2026-05-15,0,Oleoducto Central · B-04
+TRA-COR-288,2026-06-15,1,Oleoducto Central · B-04
+TRA-COR-288,2026-07-15,0,Oleoducto Central · B-04
+TRA-COR-288,2026-08-15,0,Oleoducto Central · B-04
+TRA-COR-288,2026-09-15,1,Oleoducto Central · B-04
+TRA-COR-288,2026-10-15,1,Oleoducto Central · B-04
+TRA-COR-288,2026-11-15,2,Oleoducto Central · B-04
+TRA-COR-288,2026-12-15,0,Oleoducto Central · B-04

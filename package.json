@@ -1,0 +1,12 @@
+{
+  "name": "repuestos-a-tiempo",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Repuestos a Tiempo (Ecopetrol S.A. / Red Econova) — KRONOS MRO + Bodega QR",
+  "scripts": {
+    "start": "node scripts/start.mjs",
+    "start:lan": "node scripts/start.mjs --lan",
+    "build": "npm --prefix frontend run build",
+    "test": ".venv\\Scripts\\pytest.exe backend\\tests -c backend\\pytest.ini -v"
+  }
+}

@@ -1,0 +1,457 @@
+"""Pruebas End-to-End de la API FastAPI (dashboard, movimiento + alerta, What-If, IA, upload y export)."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+
+from fastapi.testclient import TestClient
+import pytest
+
+# Asegurar que backend/ está en sys.path
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.main import app, load_demo_dataset_if_needed
+
+
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    db_file = tmp_path / "test_repuestos.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_file))
+    load_demo_dataset_if_needed(force=True)
+    with TestClient(app) as tc:
+        yield tc
+
+
+def test_full_demo_flow_and_real_time_alert(client: TestClient):
+    # 1. Dashboard carga dataset demo con 24 SKUs y 3 bodegas
+    resp = client.get("/api/dashboard")
+    assert resp.status_code == 200
+    dash = resp.json()
+    assert dash["kpis"]["total_skus"] == 24
+    assert len(dash["warehouses"]) == 3
+    assert dash["kpis"]["critical_count"] >= 3
+
+    # 2. Chequeo de impacto previo al retiro de VAL-CR-408
+    imp_resp = client.get("/api/materials/VAL-CR-408/impact?mode=out&qty=1")
+    assert imp_resp.status_code == 200
+    imp = imp_resp.json()
+    assert imp["stock_before"] == 3
+    assert imp["stock_after"] == 2
+    assert imp["severity"] == "danger"
+    assert imp["will_trigger_order"] is True
+
+    # 3. Confirmar salida en bodega -> actualiza stock y genera alerta al planificador
+    mov_resp = client.post(
+        "/api/movements",
+        json={
+            "material_id": "VAL-CR-408",
+            "movement_type": "out",
+            "quantity": 1,
+            "work_order": "OT-450091",
+            "operator": "Carlos Méndez",
+        },
+    )
+    assert mov_resp.status_code == 200
+    mov_data = mov_resp.json()
+    assert mov_data["updated_material"]["stock_actual"] == 2
+    assert mov_data["alert_created"] is not None
+    alert_id = mov_data["alert_created"]["id"]
+
+    # 4. Dashboard refleja la alerta activa y el nuevo stock
+    dash_after = client.get("/api/dashboard").json()
+    assert any(a["id"] == alert_id for a in dash_after["alerts"])
+
+    # Marcar alerta como revisada
+    ack_resp = client.post(f"/api/alerts/{alert_id}/ack")
+    assert ack_resp.status_code == 200
+
+    # 5. Simulador What-If (+20 días retraso)
+    wif_resp = client.post(
+        "/api/what-if",
+        json={"material_id": "VAL-CR-408", "delay_days": 20, "demand_multiplier": 1.2},
+    )
+    assert wif_resp.status_code == 200
+    wif = wif_resp.json()
+    assert wif["item_result"] is not None
+    assert wif["item_result"]["sim_rop"] >= wif["item_result"]["base_rop"]
+
+    # 6. Asistente IA de bodega
+    chat_resp = client.post(
+        "/api/assistant/query",
+        json={"question": "¿Dónde está VAL-CR-408 y qué pasa si me llevo 1?"},
+    )
+    assert chat_resp.status_code == 200
+    chat = chat_resp.json()
+    assert "VAL-CR-408" in chat["referenced_skus"]
+    assert "PAS-C" in chat["answer"]
+
+    # 7. Sobrestock y exportaciones CSV/XLSX
+    over_resp = client.get("/api/overstock")
+    assert over_resp.status_code == 200
+    assert over_resp.json()["total_overstock_skus"] >= 2
+
+    csv_resp = client.get("/api/export/purchase-orders?format=csv")
+    assert csv_resp.status_code == 200
+    assert "Material_ID_SAP" in csv_resp.text
+
+    xlsx_resp = client.get("/api/export/purchase-orders?format=xlsx")
+    assert xlsx_resp.status_code == 200
+    assert xlsx_resp.content[:2] == b"PK"
+
+
+def test_upload_custom_csv_and_reset_demo(client: TestClient):
+    cat_csv = (
+        "material_id,nombre,categoria,stock_actual,lead_time_dias,costo_unitario,criticidad,bodega\n"
+        "NEW-001,Válvula Custom 2in,Válvulas,1,25,9500000,Vital,Planta Piloto\n"
+        "NEW-002,Filtro Aceite 5um,Filtración,80,10,300000,Deseable,Planta Piloto\n"
+    ).encode("utf-8")
+    cons_csv = (
+        "material_id,fecha,cantidad_consumida\n"
+        "NEW-001,2026-01-15,1\n"
+        "NEW-001,2026-02-15,1\n"
+        "NEW-001,2026-03-15,2\n"
+        "NEW-002,2026-01-15,0\n"
+    ).encode("utf-8")
+
+    insp = client.post(
+        "/api/dataset/inspect",
+        files={"catalog_file": ("cat.csv", cat_csv, "text/csv")},
+    )
+    assert insp.status_code == 200
+    assert "material_id" in insp.json()["catalog_columns"]
+
+    up = client.post(
+        "/api/dataset/upload",
+        files={
+            "catalog_file": ("cat.csv", cat_csv, "text/csv"),
+            "consumptions_file": ("cons.csv", cons_csv, "text/csv"),
+        },
+        data={"dataset_name": "Dataset Oficial Prueba"},
+    )
+    assert up.status_code == 200
+    assert up.json()["dataset"]["total_skus"] == 2
+
+    dash = client.get("/api/dashboard").json()
+    assert dash["kpis"]["total_skus"] == 2
+    assert dash["materials"][0]["material_id"] == "NEW-001"
+
+    # Restaurar demo
+    rst = client.post("/api/dataset/reset-demo")
+    assert rst.status_code == 200
+    assert rst.json()["dataset"]["total_skus"] == 24
+
+
+def test_auth_roles_and_what_if_knapsack(client: TestClient):
+    # 1. Rechazar credenciales inválidas
+    bad = client.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
+    assert bad.status_code == 401
+
+    # 2. Login admin -> Ecopetrol
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    assert adm.status_code == 200
+    adm_data = adm.json()
+    assert adm_data["role"] == "admin"
+    assert adm_data["theme"] == "ecopetrol"
+    adm_headers = {"Authorization": f"Bearer {adm_data['token']}"}
+
+    me_adm = client.get("/api/auth/me", headers=adm_headers)
+    assert me_adm.status_code == 200
+    assert me_adm.json()["username"] == "admin"
+
+    # 3. Login usuario -> Red Econova
+    usr = client.post("/api/auth/login", json={"username": "usuario", "password": "12345678"})
+    assert usr.status_code == 200
+    usr_data = usr.json()
+    assert usr_data["role"] == "warehouse"
+    assert usr_data["theme"] == "econova"
+    usr_headers = {"Authorization": f"Bearer {usr_data['token']}"}
+
+    # 4. Usuario de bodega no puede resetear/cargar dataset corporativo
+    forbidden = client.post("/api/dataset/reset-demo", headers=usr_headers)
+    assert forbidden.status_code == 403
+
+    # 5. Admin sí puede y logout revoca token
+    ok_reset = client.post("/api/dataset/reset-demo", headers=adm_headers)
+    assert ok_reset.status_code == 200
+
+    out = client.post("/api/auth/logout", headers=usr_headers)
+    assert out.status_code == 200
+    assert client.get("/api/auth/me", headers=usr_headers).status_code == 401
+
+    # 6. What-If de portafolio con Knapsack y KPIs KRONOS
+    dash = client.get("/api/dashboard").json()
+    assert dash["kpis"]["static_hidden_stockouts_count"] >= 1
+    assert dash["materials"][0]["explanation"]["headline"]
+
+    wif_knap = client.post(
+        "/api/what-if",
+        json={
+            "delay_days": 15,
+            "demand_multiplier": 1.25,
+            "vital_service_level": 0.995,
+            "budget_cap": 100000000.0,
+        },
+    )
+    assert wif_knap.status_code == 200
+    w_data = wif_knap.json()
+    assert w_data["approved_purchase_cop"] <= 100000000.0 + 1e-6
+    assert w_data["budget_cut_count"] >= 1
+    assert len(w_data["simulated_items"]) == 24
+
+
+def test_load_official_dataset_endpoint_and_rules(client: TestClient):
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    assert adm.status_code == 200
+    headers = {"Authorization": f"Bearer {adm.json()['token']}"}
+
+    res = client.post("/api/dataset/load-official", headers=headers)
+    assert res.status_code == 200
+    assert res.json()["dataset"]["total_skus"] == 100
+    assert res.json()["dataset"]["on_time_delivery_pct"] == 30.6
+
+    dash = client.get("/api/dashboard").json()
+    assert dash["kpis"]["total_skus"] == 100
+    assert dash["kpis"]["class_counts"]["A"] == 20
+    assert dash["kpis"]["class_counts"]["B"] == 20
+    assert dash["kpis"]["class_counts"]["C"] == 30
+    assert dash["kpis"]["class_counts"]["D"] == 15
+    assert dash["kpis"]["class_counts"]["E"] == 15
+    assert dash["kpis"]["pending_plans_count"] == 27
+
+    dash_b = client.get("/api/dashboard?ecopetrol_class=B").json()
+    assert len(dash_b["materials"]) == 20
+    assert all(m["ecopetrol_class"] == "B" for m in dash_b["materials"])
+
+
+def test_vercel_path_rewrite_and_stateless_auth(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    repo_root = BACKEND_DIR.parent
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+
+    db1 = tmp_path / "db_instance_1.db"
+    db2 = tmp_path / "db_instance_2.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db1))
+    load_demo_dataset_if_needed(force=True)
+
+    from api.index import VercelPathRewriteMiddleware
+
+    with TestClient(VercelPathRewriteMiddleware(app)) as tc:
+        h = tc.get("/api/index.py?__vercel_path=/api/health")
+        assert h.status_code == 200
+        assert h.json()["status"] == "ok"
+
+        login_resp = tc.post(
+            "/api/index.py?__vercel_path=/api/auth/login",
+            json={"username": "admin", "password": "12345678"},
+        )
+        assert login_resp.status_code == 200
+        token = login_resp.json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        dash_resp = tc.get(
+            "/api/index.py?__vercel_path=/api/dashboard&warehouse=ALL",
+            headers=headers,
+        )
+        assert dash_resp.status_code == 200
+        assert dash_resp.json()["kpis"]["total_skus"] == 24
+
+        # Simular segunda instancia serverless con SQLite vacío (solo tokens firmados)
+        monkeypatch.setenv("DATABASE_PATH", str(db2))
+        load_demo_dataset_if_needed(force=True)
+        me_cold = tc.get("/api/index.py?__vercel_path=/api/auth/me", headers=headers)
+        assert me_cold.status_code == 200
+        assert me_cold.json()["username"] == "admin"
+
+        # Volver a db1 y revocar con logout -> debe invalidar token
+        monkeypatch.setenv("DATABASE_PATH", str(db1))
+        out = tc.post("/api/index.py?__vercel_path=/api/auth/logout", headers=headers)
+        assert out.status_code == 200
+        assert tc.get("/api/index.py?__vercel_path=/api/auth/me", headers=headers).status_code == 401
+
+
+def test_conversational_local_ai_greetings_status_and_memory(client: TestClient):
+    status_resp = client.get("/api/assistant/status")
+    assert status_resp.status_code == 200
+    assert status_resp.json()["engine"] == "kronos-local-ai"
+
+    greet = client.post("/api/assistant/query", json={"question": "Hola"})
+    assert greet.status_code == 200
+    gj = greet.json()
+    assert gj["intent"] == "greeting"
+    assert "hola" in gj["answer"].lower()
+    assert len(gj["suggested_followups"]) >= 2
+
+    status_q = client.post("/api/assistant/query", json={"question": "Hola, ¿cómo va la bodega?"})
+    assert status_q.status_code == 200
+    sj = status_q.json()
+    assert sj["intent"] == "warehouse_status"
+    assert "24" in sj["answer"]
+
+    thanks = client.post("/api/assistant/query", json={"question": "Gracias"})
+    assert thanks.status_code == 200
+    assert thanks.json()["intent"] == "thanks_farewell"
+
+    # Memoria conversacional: seguimiento sin repetir el SKU
+    t1 = client.post("/api/assistant/query", json={"question": "¿Dónde está VAL-CR-408?"})
+    assert t1.status_code == 200
+    t2 = client.post(
+        "/api/assistant/query",
+        json={
+            "question": "¿y por qué recomiendas pedirlo?",
+            "history": [
+                {"role": "user", "text": "¿Dónde está VAL-CR-408?"},
+                {"role": "assistant", "text": t1.json()["answer"]},
+            ],
+        },
+    )
+    assert t2.status_code == 200
+    assert t2.json()["intent"] == "material_detail"
+    assert "VAL-CR-408" in t2.json()["referenced_skus"]
+
+    # Base oficial: proveedores, planes D/E y clase B
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    headers = {"Authorization": f"Bearer {adm.json()['token']}"}
+    assert client.post("/api/dataset/load-official", headers=headers).status_code == 200
+
+    sup = client.post(
+        "/api/assistant/query",
+        json={"question": "¿Cómo van las entregas de proveedores y los planes pendientes?"},
+    )
+    assert sup.status_code == 200
+    assert "30.6%" in sup.json()["answer"] or "27" in sup.json()["answer"]
+
+    cls_b = client.post("/api/assistant/query", json={"question": "¿Cómo están los materiales clase B?"})
+    assert cls_b.status_code == 200
+    assert cls_b.json()["intent"] == "ecopetrol_class"
+    assert "20 materiales" in cls_b.json()["answer"]
+
+
+def test_telegram_config_and_low_stock_alert_dispatch(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    import json as _json
+    from app.services import telegram as tg_service
+
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+
+    init_cfg = client.get("/api/telegram/config")
+    assert init_cfg.status_code == 200
+    assert init_cfg.json()["configured"] is False
+
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    usr = client.post("/api/auth/login", json={"username": "usuario", "password": "12345678"})
+    adm_headers = {"Authorization": f"Bearer {adm.json()['token']}"}
+    usr_headers = {"Authorization": f"Bearer {usr.json()['token']}"}
+
+    # Rol usuario no puede reconfigurar bot corporativo
+    assert (
+        client.post(
+            "/api/telegram/config",
+            headers=usr_headers,
+            json={"bot_token": "tok", "chat_id": "123", "enabled": True, "notify_on_warning": True},
+        ).status_code
+        == 403
+    )
+
+    sent_calls: list[dict] = []
+
+    class _FakeResp:
+        def __init__(self, body: dict):
+            self._raw = _json.dumps(body).encode("utf-8")
+
+        def read(self):
+            return self._raw
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=8.0):
+        url = req.full_url
+        if "getUpdates" in url:
+            return _FakeResp(
+                {
+                    "ok": True,
+                    "result": [
+                        {
+                            "message": {
+                                "chat": {"id": 99887766, "first_name": "Bodega", "username": "bodegabot"}
+                            }
+                        }
+                    ],
+                }
+            )
+        if "sendMessage" in url:
+            body = _json.loads(req.data.decode("utf-8"))
+            sent_calls.append(body)
+            return _FakeResp({"ok": True, "result": {"message_id": 42}})
+        raise AssertionError(f"Unexpected URL {url}")
+
+    monkeypatch.setattr(tg_service.urlrequest, "urlopen", _fake_urlopen)
+
+    det = client.post(
+        "/api/telegram/detect-chat",
+        headers=adm_headers,
+        json={"bot_token": "7412345678:AAFakeTokenSecret"},
+    )
+    assert det.status_code == 200
+    assert det.json()["ok"] is True
+    assert det.json()["chat_id"] == "99887766"
+
+    saved = client.post(
+        "/api/telegram/config",
+        headers=adm_headers,
+        json={
+            "bot_token": "7412345678:AAFakeTokenSecret",
+            "chat_id": "99887766",
+            "enabled": True,
+            "notify_on_warning": True,
+        },
+    )
+    assert saved.status_code == 200
+    sj = saved.json()
+    assert sj["configured"] is True
+    assert "AAFakeTokenSecret" not in sj["masked_token"]
+
+    # Un retiro en bodega que baja stock bajo ROP dispara alerta automática a Telegram
+    mov = client.post(
+        "/api/movements",
+        json={
+            "material_id": "VAL-CR-408",
+            "movement_type": "out",
+            "quantity": 1,
+            "work_order": "OT-999111",
+            "operator": "Operario Prueba",
+        },
+    )
+    assert mov.status_code == 200
+    mj = mov.json()
+    assert mj["telegram_notified"] is True
+    assert len(sent_calls) == 1
+    assert "VAL-CR-408" in sent_calls[0]["text"]
+    assert "STOCK BAJO" in sent_calls[0]["text"]
+
+    # Envío manual por SKU y resumen de bodega
+    man = client.post(
+        "/api/telegram/notify-low-stock",
+        headers=adm_headers,
+        json={"material_id": "VAL-CR-408"},
+    )
+    assert man.status_code == 200
+    assert man.json()["ok"] is True
+    assert len(sent_calls) == 2
+
+    summ = client.post(
+        "/api/telegram/notify-low-stock",
+        headers=adm_headers,
+        json={"warehouse": "ALL"},
+    )
+    assert summ.status_code == 200
+    assert summ.json()["ok"] is True
+    assert len(sent_calls) == 3
