@@ -3856,3 +3856,210 @@ h3 {
 .btn-danger-solid:hover:not(:disabled) {
   background: #912018;
 }
+
+/* Panel único simplificado de Bodega (Entradas / Salidas) */
+.warehouse-single-panel {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.wh-lookup-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wh-lookup-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wh-search-input {
+  flex: 1 1 300px;
+}
+
+.wh-qr-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wh-search-results {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.wh-search-item {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--ink-1);
+}
+
+.wh-search-item:last-child {
+  border-bottom: 0;
+}
+
+.wh-search-item:hover {
+  background: var(--surface-hover);
+}
+
+.wh-search-item.is-selected {
+  background: var(--brand-soft);
+}
+
+.wh-search-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wh-camera-drawer {
+  background: #111418;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.wh-camera-drawer .panel-meta {
+  color: #e2e8f0;
+}
+
+.wh-selected-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wh-selected-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.wh-selected-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.wh-selected-photo {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.wh-selected-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wh-mini-qr {
+  width: 58px;
+  height: 58px;
+  padding: 3px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.wh-move-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.wh-move-fields,
+.wh-impact-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wh-qty-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.wh-qty-box label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-1);
+}
+
+.wh-stepper {
+  background: var(--surface);
+}
+
+.wh-qty-input {
+  width: 64px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-1);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.wh-qty-input::-webkit-outer-spin-button,
+.wh-qty-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+@media (max-width: 820px) {
+  .warehouse-single-panel {
+    padding: 14px;
+  }
+
+  .wh-move-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 import QRCode from "qrcode";
 import { fetchMovementImpact, postMovement, updateMaterialPhoto } from "../api";
@@ -20,7 +20,6 @@ interface WarehouseViewProps {
 export function WarehouseView({
   materials,
   selectedSku,
-  theme = "ecopetrol",
   onSelectSku,
   onMovementCommitted,
   onOpenQrLabels,
@@ -34,27 +33,33 @@ export function WarehouseView({
   const [impact, setImpact] = useState<MovementImpactResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const [searchText, setSearchText] = useState("");
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [qrScanNotice, setQrScanNotice] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [editingPhoto, setEditingPhoto] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const part =
     materials.find((m) => m.material_id === selectedSku) || materials[0] || null;
 
-  useEffect(() => {
-    if (!part) return;
-    QRCode.toDataURL(part.material_id, {
-      width: 120,
-      margin: 1,
-      color: { dark: "#111C17", light: "#FFFFFF" },
-    })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(""));
-  }, [part?.material_id]);
+  const filteredMatches = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return [];
+    return materials
+      .filter(
+        (m) =>
+          m.material_id.toLowerCase().includes(q) ||
+          m.nombre.toLowerCase().includes(q) ||
+          m.ubicacion.toLowerCase().includes(q) ||
+          m.categoria.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [materials, searchText]);
 
   useEffect(() => {
     setEditingPhoto(false);
@@ -62,8 +67,19 @@ export function WarehouseView({
 
   useEffect(() => {
     if (!part) return;
+    QRCode.toDataURL(part.material_id, {
+      width: 96,
+      margin: 1,
+      color: { dark: "#111318", light: "#FFFFFF" },
+    })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(""));
+  }, [part?.material_id]);
+
+  useEffect(() => {
+    if (!part) return;
     let cancelled = false;
-    fetchMovementImpact(part.material_id, mode, qty)
+    fetchMovementImpact(part.material_id, mode, Math.max(1, qty))
       .then((res) => {
         if (!cancelled) setImpact(res);
       })
@@ -111,15 +127,20 @@ export function WarehouseView({
     if (found) {
       onSelectSku(found.material_id);
       setQty(1);
+      setSearchText("");
       setCameraError(null);
+      setQrScanNotice(`QR detectado: ${found.material_id} — ${found.nombre}`);
       void stopCamera();
     } else {
-      setCameraError(`QR leído ("${candidate}"), pero no corresponde a un SKU de la bodega activa.`);
+      setCameraError(
+        `QR leído ("${candidate}"), pero no corresponde a un producto en la base de datos.`
+      );
     }
   };
 
   const startCamera = async () => {
     setCameraError(null);
+    setQrScanNotice(null);
     try {
       const scanner = new Html5Qrcode("qr-reader-region");
       scannerRef.current = scanner;
@@ -137,13 +158,14 @@ export function WarehouseView({
       scannerRef.current = null;
       const msg = err instanceof Error ? err.message : String(err);
       setCameraError(
-        `No se pudo iniciar la cámara web (${msg}). Puedes escanear una foto QR o usar el selector rápido.`
+        `No se pudo iniciar la cámara web (${msg}). Puedes escanear una foto QR o buscar el producto manualmente.`
       );
     }
   };
 
   const handleScanImageFile = async (file: File) => {
     setCameraError(null);
+    setQrScanNotice(null);
     try {
       const scanner = new Html5Qrcode("qr-file-temp");
       const decoded = await scanner.scanFile(file, false);
@@ -154,23 +176,35 @@ export function WarehouseView({
     }
   };
 
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && filteredMatches.length > 0) {
+      e.preventDefault();
+      onSelectSku(filteredMatches[0].material_id);
+      setQty(1);
+      setSearchText("");
+      setQrScanNotice(null);
+    }
+  };
+
   const handleConfirm = async () => {
     if (!part) return;
+    const safeQty = Math.max(1, Math.round(qty || 1));
     setSubmitting(true);
     try {
       const res = await postMovement({
         material_id: part.material_id,
         movement_type: mode,
-        quantity: qty,
+        quantity: safeQty,
         work_order: workOrder,
         operator,
       });
       setQty(1);
+      setQrScanNotice(null);
       const actionVerb = mode === "out" ? "Salida registrada" : "Entrada registrada";
       const tgNote = res.telegram_notified ? " · Advertencia enviada a Telegram" : "";
       onMovementCommitted(
         res.alert_created,
-        `${actionVerb}: ${res.movement.quantity} uds de ${part.material_id}. Nuevo stock: ${res.updated_material.stock_actual} uds.${tgNote}`
+        `${actionVerb}: ${res.movement.quantity} ${part.unidad_medida} de ${part.material_id}. Stock actual: ${res.updated_material.stock_actual} ${part.unidad_medida}.${tgNote}`
       );
     } catch (err) {
       onMovementCommitted(
@@ -185,32 +219,37 @@ export function WarehouseView({
   if (!part) {
     return (
       <main className="view-container">
-        <p className="panel-meta">No hay materiales disponibles en la bodega seleccionada.</p>
+        <div className="page-head">
+          <div>
+            <h1>Entradas y Salidas de Bodega</h1>
+            <p className="page-sub">No hay materiales disponibles en la bodega seleccionada.</p>
+          </div>
+          <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
+            + Nuevo producto
+          </button>
+        </div>
       </main>
     );
   }
 
+  const safeQty = Math.max(1, Math.round(qty || 1));
   const afterQty =
     impact?.stock_after ??
-    (mode === "out" ? Math.max(0, part.stock_actual - qty) : part.stock_actual + qty);
-  const isInvalidOut = mode === "out" && qty > part.stock_actual;
+    (mode === "out" ? Math.max(0, part.stock_actual - safeQty) : part.stock_actual + safeQty);
+  const isInvalidOut = mode === "out" && safeQty > part.stock_actual;
 
   return (
     <main className="view-container">
       <div className="page-head">
         <div>
-          <h1>Operación en Piso de Bodega (Celular &amp; Cámara QR)</h1>
+          <h1>Entradas y Salidas de Bodega</h1>
           <p className="page-sub">
-            Escanea la etiqueta QR con la cámara o selecciona un material para consultar fila/estante y evaluar impacto
-            antes de retirar.
+            Escanea el código QR o busca el producto por nombre/código para registrar la cantidad a{" "}
+            {mode === "out" ? "retirar" : "ingresar"}.
           </p>
         </div>
         <div className="mode-switch" role="group" aria-label="Acciones de bodega">
-          <button
-            className="btn-primary"
-            onClick={onOpenCreateModal}
-            type="button"
-          >
+          <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
             + Nuevo producto
           </button>
           <button
@@ -218,351 +257,344 @@ export function WarehouseView({
             onClick={() => setMode("out")}
             type="button"
           >
-            Registrar Salida (-)
+            Salida (-)
           </button>
           <button
             className={`pill ${mode === "in" ? "is-active" : ""}`}
             onClick={() => setMode("in")}
             type="button"
           >
-            Registrar Entrada (+)
+            Entrada (+)
           </button>
         </div>
       </div>
 
-      <div className="warehouse-grid">
-        <section className="panel scanner-panel">
-          <div className="panel-header">
-            <h2>Lector QR con Cámara Web</h2>
-            <span className="mono-subtle">Sin hardware adicional · HTML5 Camera</span>
-          </div>
+      <section className="panel warehouse-single-panel" aria-label="Registro de movimiento de bodega">
+        {/* Paso 1: Buscar producto o escanear QR */}
+        <div className="wh-lookup-block">
+          <div className="wh-lookup-row">
+            <div className="search-field wh-search-input">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                type="search"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Buscar producto por código SKU, nombre, categoría o ubicación..."
+                aria-label="Buscar producto en la base de datos"
+              />
+            </div>
 
-          <div className="camera-controls">
-            {!cameraActive ? (
-              <button type="button" className="btn-primary" onClick={() => void startCamera()}>
-                Activar Cámara QR
+            <div className="wh-qr-actions">
+              {!cameraActive ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => void startCamera()}
+                >
+                  Escanear QR
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => void stopCamera()}
+                >
+                  Cerrar cámara
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Subir imagen QR
               </button>
-            ) : (
-              <button type="button" className="btn-secondary" onClick={() => void stopCamera()}>
-                Detener Cámara
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={onOpenQrLabels}
+              >
+                Etiquetas QR
               </button>
-            )}
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Escanear Imagen QR
-            </button>
-            <button type="button" className="btn-gold" onClick={onOpenQrLabels}>
-              Imprimir Etiquetas QR
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleScanImageFile(file);
-                e.target.value = "";
-              }}
-            />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleScanImageFile(file);
+                  e.target.value = "";
+                }}
+              />
+            </div>
           </div>
 
           <div id="qr-file-temp" style={{ display: "none" }} />
 
-          <div className="camera-viewport">
-            <div
-              id="qr-reader-region"
-              style={{ display: cameraActive ? "block" : "none" }}
-            />
-            {!cameraActive && (
-              <div className="camera-hud">
-                <svg className="scan-brackets" viewBox="0 0 360 210" fill="none" aria-hidden="true">
-                  <path
-                    d="M2 24V8a6 6 0 0 1 6-6h16"
-                    stroke={theme === "econova" ? "#c4b5fd" : "#34d399"}
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M336 2h16a6 6 0 0 1 6 6v16"
-                    stroke={theme === "econova" ? "#c4b5fd" : "#34d399"}
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M2 186v16a6 6 0 0 0 6 6h16"
-                    stroke={theme === "econova" ? "#c4b5fd" : "#34d399"}
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M336 208h16a6 6 0 0 0 6-6v-16"
-                    stroke={theme === "econova" ? "#c4b5fd" : "#34d399"}
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <div className="scan-beam" />
-                <div className="qr-label-card">
-                  {qrDataUrl ? (
-                    <img src={qrDataUrl} alt={`QR ${part.material_id}`} width={76} height={76} />
-                  ) : null}
-                  <div className="qr-meta">
-                    <span className="qr-detected">SKU activo en visor</span>
-                    <strong>{part.material_id}</strong>
-                    <span>{part.nombre}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {cameraError && (
-            <div style={{ padding: "0 20px 12px", color: "var(--warn-ink)", fontSize: 13 }}>
-              {cameraError}
-            </div>
-          )}
-
-          <div className="quick-scan-list">
-            <span className="quick-label">Acceso rápido o selección manual de repuesto:</span>
-            <div className="quick-buttons">
-              {materials.slice(0, 6).map((m) => (
+          {filteredMatches.length > 0 && (
+            <div className="wh-search-results" role="listbox" aria-label="Resultados de búsqueda">
+              {filteredMatches.map((m) => (
                 <button
                   key={m.material_id}
                   type="button"
-                  className={`quick-btn ${m.material_id === part.material_id ? "is-active" : ""}`}
+                  className={`wh-search-item ${m.material_id === part.material_id ? "is-selected" : ""}`}
                   onClick={() => {
                     onSelectSku(m.material_id);
                     setQty(1);
+                    setSearchText("");
+                    setQrScanNotice(null);
                   }}
                 >
-                  {m.material_id}
+                  <div className="wh-search-item-main">
+                    <span className="mono-tag">{m.material_id}</span>
+                    <strong>{m.nombre}</strong>
+                  </div>
+                  <span className="panel-meta">
+                    {m.bodega} · {m.ubicacion} · Stock: <strong>{m.stock_actual}</strong> {m.unidad_medida}
+                  </span>
                 </button>
               ))}
             </div>
+          )}
+
+          {!searchText && (
             <select
               className="manual-sku-select"
-              aria-label="Seleccionar repuesto por SKU o nombre"
+              style={{ marginTop: 10 }}
+              aria-label="O selecciona un producto de la lista"
               value={part.material_id}
               onChange={(e) => {
                 onSelectSku(e.target.value);
                 setQty(1);
+                setQrScanNotice(null);
               }}
             >
               {materials.map((m) => (
                 <option key={m.material_id} value={m.material_id}>
-                  {m.material_id} — {m.nombre} ({m.stock_actual} uds)
+                  {m.material_id} — {m.nombre} ({m.stock_actual} {m.unidad_medida}) · {m.ubicacion}
                 </option>
               ))}
             </select>
-          </div>
-        </section>
+          )}
 
-        <section className="mobile-preview-wrap" aria-label="Vista móvil de bodega">
-          <div className="phone-frame">
-            <div className="phone-notch" aria-hidden="true" />
-            <div className="phone-screen">
-              <div className="phone-top">
-                <span className="phone-brand-wrap">
-                  <img
-                    src={theme === "econova" ? "/kronos-icon-econova.png" : "/kronos-icon-ecopetrol.png"}
-                    alt=""
-                    className="phone-brand-icon"
-                  />
-                  <span className="phone-brand">
-                    {theme === "econova" ? "KRONOS · Econova" : "KRONOS · Ecopetrol"}
-                  </span>
-                </span>
-                <span className={`status-badge ${statusBadgeClass(part.status)}`}>
-                  {part.matrix_label}
-                </span>
-              </div>
+          {cameraActive && (
+            <div className="wh-camera-drawer">
+              <div id="qr-reader-region" />
+              <span className="panel-meta">
+                Apunta la cámara al código QR de la etiqueta del repuesto.
+              </span>
+            </div>
+          )}
 
-              <div className="phone-part-head">
-                <div className="phone-part-head-row">
-                  <div>
-                    <span className="mono-tag">{part.material_id}</span>
-                    <h3>{part.nombre}</h3>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
-                    disabled={photoBusy}
-                    onClick={() => setEditingPhoto((v) => !v)}
-                  >
-                    {part.image_data ? "Cambiar foto" : "+ Foto"}
-                  </button>
-                </div>
-                {part.image_data && (
-                  <img
-                    src={part.image_data}
-                    alt={part.nombre}
-                    className="phone-part-photo"
-                  />
-                )}
-              </div>
+          {qrScanNotice && <div className="impact-alert is-ok">{qrScanNotice}</div>}
+          {cameraError && <div className="impact-alert is-warning">{cameraError}</div>}
+        </div>
 
-              {editingPhoto && (
-                <ProductPhotoPicker
-                  value={part.image_data || ""}
-                  onChange={(dataUrl) => {
-                    setPhotoBusy(true);
-                    updateMaterialPhoto(part.material_id, dataUrl)
-                      .then(() => {
-                        setEditingPhoto(false);
-                        onPhotoUpdated();
-                      })
-                      .catch(() => {})
-                      .finally(() => setPhotoBusy(false));
-                  }}
+        {/* Paso 2: Ficha del producto seleccionado + Cantidad y Confirmación */}
+        <div className="wh-selected-card">
+          <div className="wh-selected-head">
+            <div className="wh-selected-identity">
+              {part.image_data && (
+                <img
+                  src={part.image_data}
+                  alt={part.nombre}
+                  className="wh-selected-photo"
                 />
               )}
-
-              <div className="location-banner">
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-                <div>
-                  <span className="loc-label">Ubicación exacta</span>
-                  <strong className="loc-coord">
-                    {part.bodega} · {part.ubicacion}
-                  </strong>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className="mono-tag">{part.material_id}</span>
+                  <span className={`status-badge ${statusBadgeClass(part.status)}`}>
+                    {part.status_label}
+                  </span>
                 </div>
+                <h2 style={{ marginTop: 4 }}>{part.nombre}</h2>
+                <span className="panel-meta">
+                  {part.categoria} · {part.bodega} · <strong>{part.ubicacion}</strong>
+                </span>
               </div>
+            </div>
 
-              <div className="specs-list">
-                {part.specs.map((s, idx) => (
-                  <div key={idx} className="spec-item">
-                    <span>{s.k}</span>
-                    <strong>{s.v}</strong>
-                  </div>
-                ))}
-              </div>
+            <div className="wh-selected-head-right">
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ height: 32, fontSize: 12 }}
+                disabled={photoBusy}
+                onClick={() => setEditingPhoto((v) => !v)}
+              >
+                {part.image_data ? "Cambiar foto" : "+ Agregar foto"}
+              </button>
+              {qrDataUrl && (
+                <img
+                  src={qrDataUrl}
+                  alt={`QR ${part.material_id}`}
+                  className="wh-mini-qr"
+                  title={`Código QR de ${part.material_id}`}
+                />
+              )}
+            </div>
+          </div>
 
-              <div className="impact-simulator">
-                <div className="impact-qty-row">
-                  <span>{mode === "out" ? "Cantidad a retirar:" : "Cantidad a ingresar:"}</span>
-                  <div className="stepper">
-                    <button
-                      type="button"
-                      aria-label="Disminuir"
-                      onClick={() => setQty((q) => Math.max(1, q - 1))}
-                    >
-                      -
-                    </button>
-                    <strong>{qty}</strong>
-                    <button
-                      type="button"
-                      aria-label="Aumentar"
-                      onClick={() => setQty((q) => Math.min(100, q + 1))}
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
+          {editingPhoto && (
+            <ProductPhotoPicker
+              value={part.image_data || ""}
+              onChange={(dataUrl) => {
+                setPhotoBusy(true);
+                updateMaterialPhoto(part.material_id, dataUrl)
+                  .then(() => {
+                    setEditingPhoto(false);
+                    onPhotoUpdated();
+                  })
+                  .catch(() => {})
+                  .finally(() => setPhotoBusy(false));
+              }}
+            />
+          )}
 
-                <div className="ot-input-row">
+          <div className="wh-move-grid">
+            <div className="wh-move-fields">
+              <div className="wh-qty-box">
+                <label htmlFor="wh-qty-input">
+                  {mode === "out" ? "Cantidad a sacar" : "Cantidad a ingresar"} ({part.unidad_medida})
+                </label>
+                <div className="stepper wh-stepper">
+                  <button
+                    type="button"
+                    aria-label="Disminuir cantidad"
+                    onClick={() => setQty((q) => Math.max(1, (q || 1) - 1))}
+                  >
+                    -
+                  </button>
                   <input
+                    id="wh-qty-input"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    className="wh-qty-input"
+                    value={qty}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      setQty(Number.isNaN(val) ? 1 : Math.max(1, val));
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Aumentar cantidad"
+                    onClick={() => setQty((q) => Math.min(100000, (q || 1) + 1))}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div className="ot-input-row">
+                <div className="mapping-row">
+                  <label htmlFor="wh-ot">Orden de trabajo (OT)</label>
+                  <input
+                    id="wh-ot"
                     type="text"
                     value={workOrder}
                     onChange={(e) => setWorkOrder(e.target.value)}
-                    placeholder="Orden de Trabajo (OT)"
-                    aria-label="Orden de trabajo"
+                    placeholder="OT-450120"
                   />
+                </div>
+                <div className="mapping-row">
+                  <label htmlFor="wh-op">Responsable</label>
                   <input
+                    id="wh-op"
                     type="text"
                     value={operator}
                     onChange={(e) => setOperator(e.target.value)}
-                    placeholder="Operario / Técnico"
-                    aria-label="Operario responsable"
+                    placeholder="Nombre del operario"
                   />
                 </div>
-
-                <div className="impact-metrics">
-                  <div>
-                    <span>Stock actual</span>
-                    <strong>
-                      {part.stock_actual} {part.unidad_medida}
-                    </strong>
-                  </div>
-                  <div className="arrow-sep" aria-hidden="true">
-                    →
-                  </div>
-                  <div>
-                    <span>Quedarían</span>
-                    <strong
-                      className={
-                        impact?.severity === "danger"
-                          ? "text-danger"
-                          : impact?.severity === "warning"
-                            ? "text-warn"
-                            : "text-ok"
-                      }
-                    >
-                      {afterQty} {part.unidad_medida}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Stock seguro</span>
-                    <strong>
-                      {part.safety_stock} {part.unidad_medida}
-                    </strong>
-                  </div>
-                </div>
-
-                <div
-                  className={`impact-alert ${
-                    impact?.severity === "danger"
-                      ? "is-danger"
-                      : impact?.severity === "warning"
-                        ? "is-warning"
-                        : "is-ok"
-                  }`}
-                >
-                  <strong>
-                    {impact?.severity === "danger"
-                      ? "Impacto Crítico antes de confirmar:"
-                      : impact?.severity === "warning"
-                        ? "Advertencia Preventiva (ROP):"
-                        : "Estado Operativo:"}
-                  </strong>
-                  <span>{impact?.message ?? "Calculando impacto en vivo..."}</span>
-                </div>
-
-                <button
-                  className="btn-confirm-move"
-                  type="button"
-                  disabled={submitting || isInvalidOut}
-                  onClick={() => void handleConfirm()}
-                >
-                  {submitting
-                    ? "Procesando en tiempo real..."
-                    : mode === "out"
-                      ? impact?.will_trigger_order
-                        ? "Confirmar Salida y Alertar al Planificador"
-                        : "Confirmar Salida en Bodega"
-                      : "Confirmar Entrada en Estantería"}
-                </button>
               </div>
             </div>
+
+            <div className="wh-impact-box">
+              <div className="impact-metrics">
+                <div>
+                  <span>Stock actual</span>
+                  <strong>
+                    {part.stock_actual} {part.unidad_medida}
+                  </strong>
+                </div>
+                <div className="arrow-sep" aria-hidden="true">
+                  →
+                </div>
+                <div>
+                  <span>Quedarían</span>
+                  <strong
+                    className={
+                      impact?.severity === "danger"
+                        ? "text-danger"
+                        : impact?.severity === "warning"
+                          ? "text-warn"
+                          : "text-ok"
+                    }
+                  >
+                    {afterQty} {part.unidad_medida}
+                  </strong>
+                </div>
+                <div>
+                  <span>Mínimo</span>
+                  <strong>
+                    {part.rop} {part.unidad_medida}
+                  </strong>
+                </div>
+              </div>
+
+              <div
+                className={`impact-alert ${
+                  impact?.severity === "danger"
+                    ? "is-danger"
+                    : impact?.severity === "warning"
+                      ? "is-warning"
+                      : "is-ok"
+                }`}
+              >
+                <strong>
+                  {impact?.severity === "danger"
+                    ? "Alerta crítica:"
+                    : impact?.severity === "warning"
+                      ? "Advertencia preventiva:"
+                      : "Estado operativo:"}
+                </strong>
+                <span>{impact?.message ?? "Calculando impacto en vivo..."}</span>
+              </div>
+
+              <button
+                className="btn-confirm-move"
+                type="button"
+                disabled={submitting || isInvalidOut}
+                onClick={() => void handleConfirm()}
+              >
+                {submitting
+                  ? "Registrando movimiento..."
+                  : mode === "out"
+                    ? `Confirmar Salida (-${safeQty} ${part.unidad_medida})`
+                    : `Confirmar Entrada (+${safeQty} ${part.unidad_medida})`}
+              </button>
+            </div>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </main>
   );
 }
