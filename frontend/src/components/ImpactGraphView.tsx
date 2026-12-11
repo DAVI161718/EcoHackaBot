@@ -181,6 +181,7 @@ export function ImpactGraphView({
   const layout = useMemo(() => {
     if (!graphData) {
       return {
+        svgHeight: 620,
         nodes: [] as Array<GraphNode & { x: number; y: number }>,
         edges: [] as Array<{
           id: string;
@@ -202,15 +203,19 @@ export function ImpactGraphView({
       (byLayer[n.layer] ||= []).push(n);
     }
 
+    const maxLayerCount = LAYER_ORDER.reduce(
+      (maxC, l) => Math.max(maxC, (byLayer[l.key] || []).length),
+      1
+    );
+    const svgHeight = Math.max(620, maxLayerCount * 44 + 100);
     const posMap = new Map<string, { x: number; y: number }>();
     const positioned: Array<GraphNode & { x: number; y: number }> = [];
-    const svgHeight = 620;
 
     for (const layerDef of LAYER_ORDER) {
       const list = byLayer[layerDef.key] || [];
       const count = list.length;
       const topPad = 68;
-      const usableH = svgHeight - topPad - 36;
+      const usableH = svgHeight - topPad - 44;
       const step = count > 1 ? usableH / (count - 1) : 0;
       list.forEach((n, idx) => {
         const y = count === 1 ? svgHeight / 2 : topPad + idx * step;
@@ -241,7 +246,7 @@ export function ImpactGraphView({
       });
     }
 
-    return { nodes: positioned, edges: edgesOut };
+    return { svgHeight, nodes: positioned, edges: edgesOut };
   }, [graphData, failureData, highlightSet]);
 
   const selectedNode = useMemo(
@@ -440,7 +445,7 @@ export function ImpactGraphView({
             className={`graph-subtab-btn ${subTab === "map" ? "is-active" : ""}`}
             onClick={() => setSubTab("map")}
           >
-            1. Mapa de Propagación &amp; XAI
+            Mapa Operativo
           </button>
           <button
             type="button"
@@ -449,7 +454,7 @@ export function ImpactGraphView({
             className={`graph-subtab-btn ${subTab === "whatif" ? "is-active" : ""}`}
             onClick={() => setSubTab("whatif")}
           >
-            2. Simulador Presupuestal (What-If)
+            Simulador What-If
           </button>
           <button
             type="button"
@@ -458,32 +463,24 @@ export function ImpactGraphView({
             className={`graph-subtab-btn ${subTab === "mdm" ? "is-active" : ""}`}
             onClick={() => setSubTab("mdm")}
           >
-            3. Depuración MDM ({visibleDuplicates.length})
+            Depuración MDM ({visibleDuplicates.length})
           </button>
         </div>
       </div>
 
-      {/* ==================== SUB-PESTAÑA 1: MAPA DE PROPAGACIÓN & XAI ==================== */}
+      {/* ==================== MAPA DE PROPAGACIÓN & XAI ==================== */}
       {subTab === "map" && (
         <>
-          <div className="graph-kpi-pair">
-            <div className="kpi-card kpi-danger">
-              <span className="kpi-label">SKUs con Riesgo IRC ≥ 65</span>
-              <strong className="kpi-value">{graphData?.summary.critical_irc_skus ?? 0}</strong>
-              <span className="kpi-foot">Sobre {graphData?.summary.evaluated_skus ?? 0} materiales evaluados</span>
-            </div>
-            <div className="kpi-card kpi-info">
-              <span className="kpi-label">Capital Congelado</span>
-              <strong className="kpi-value">
-                {fmtCop(graphData?.summary.frozen_capital_cop ?? 0)}
-              </strong>
-              <span className="kpi-foot">
-                {graphData?.summary.frozen_capital_skus ?? 0} SKUs slow-moving candidatos a STO
+          <section className="panel graph-filter-bar">
+            <div className="graph-summary-strip" aria-label="Resumen de riesgo del grafo">
+              <span className="graph-stat-chip is-danger">
+                IRC ≥ 65: <strong>{graphData?.summary.critical_irc_skus ?? 0}</strong> / {graphData?.summary.evaluated_skus ?? 0}
+              </span>
+              <span className="graph-stat-chip is-info">
+                Capital congelado: <strong>{fmtCop(graphData?.summary.frozen_capital_cop ?? 0)}</strong>
               </span>
             </div>
-          </div>
 
-          <section className="panel graph-filter-bar">
             <div className="graph-filters-row">
               <select
                 className="toolbar-select"
@@ -597,7 +594,7 @@ export function ImpactGraphView({
                     Calculando topología de impacto...
                   </p>
                 ) : (
-                  <svg viewBox="0 0 1220 620" className="graph-svg" role="img" aria-label="Mapa de propagación multicapa">
+                  <svg viewBox={`0 0 1220 ${layout.svgHeight}`} className="graph-svg" role="img" aria-label="Mapa de propagación multicapa">
                     <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
                       {LAYER_ORDER.map((l) => (
                         <text
@@ -664,6 +661,25 @@ export function ImpactGraphView({
             </section>
 
             <aside className="panel graph-inspector-panel" aria-label="Panel XAI del nodo">
+              {layout.nodes.length > 0 && (
+                <div className="graph-node-picker-row">
+                  <label htmlFor="graph-node-select" className="panel-meta">
+                    Nodo inspeccionado
+                  </label>
+                  <select
+                    id="graph-node-select"
+                    className="toolbar-select"
+                    value={selectedNodeId}
+                    onChange={(e) => setSelectedNodeId(e.target.value)}
+                  >
+                    {layout.nodes.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        [{n.layer}] {n.label} — IRC {n.irc_score}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {!selectedNode ? (
                 <p className="panel-meta">Haz clic en cualquier nodo del grafo para ver el desglose XAI.</p>
               ) : (
@@ -937,16 +953,16 @@ export function ImpactGraphView({
                   ) : (
                     activeKnapsackRows.map((item) => (
                       <tr key={item.material_id}>
-                        <td>
+                        <td className="td-card-title" data-label="SKU / Material">
                           <strong>{item.nombre}</strong>
                           <div><span className="mono-tag">{item.material_id}</span></div>
                         </td>
-                        <td>{item.bodega}</td>
-                        <td><strong>{item.irc_sim}</strong></td>
-                        <td>{item.sim_order_qty} uds</td>
-                        <td>{fmtCop(item.net_cost_cop)}</td>
-                        <td>{fmtCop(item.avoided_risk_cop)}</td>
-                        <td>{item.local_supplier_name || item.sto_sugerido || item.channel}</td>
+                        <td data-label="Bodega">{item.bodega}</td>
+                        <td data-label="IRC Sim."><strong>{item.irc_sim}</strong></td>
+                        <td data-label="Cantidad">{item.sim_order_qty} uds</td>
+                        <td data-label="Costo Neto">{fmtCop(item.net_cost_cop)}</td>
+                        <td data-label="Riesgo Evitado">{fmtCop(item.avoided_risk_cop)}</td>
+                        <td data-label="Canal">{item.local_supplier_name || item.sto_sugerido || item.channel}</td>
                       </tr>
                     ))
                   )}

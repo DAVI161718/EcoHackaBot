@@ -22,6 +22,15 @@ import type { AlertRecord, ColorMode, DashboardResponse, LoginResponse, UserProf
 
 type ViewId = "home" | "warehouse" | "graph" | "orders" | "assistant" | "settings";
 
+const VIEW_TITLES: Record<ViewId, string> = {
+  home: "Inicio",
+  warehouse: "Bodega · Materiales",
+  graph: "Grafo & Simulador",
+  orders: "Órdenes y Escenarios",
+  assistant: "Asistente IA",
+  settings: "Configuración",
+};
+
 export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -261,19 +270,28 @@ export function App() {
         />
       )}
       <aside className={`side-rail ${mobileMenuOpen ? "is-open" : ""}`} aria-label="Navegación principal">
-        <div className="brand-lockup brand-lockup-hero">
-          <button
-            type="button"
-            className="rail-back-btn"
-            aria-label="Volver al Login"
-            title="Volver al Login"
-            onClick={() => void handleLogout()}
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M19 12H5" />
-              <path d="m12 19-7-7 7-7" />
-            </svg>
-          </button>
+        <div className="brand-lockup brand-lockup-compact">
+          <div className="rail-brand-row">
+            <img
+              src={
+                isEconova
+                  ? colorMode === "dark"
+                    ? "/kronos-logo-econova-dark.png"
+                    : "/kronos-logo-econova.png"
+                  : colorMode === "dark"
+                    ? "/kronos-logo-ecopetrol-dark.png"
+                    : "/kronos-logo-ecopetrol.png"
+              }
+              alt="Logo KRONOS MRO"
+              className="rail-compact-logo"
+            />
+            <div className="brand-text">
+              <span className="brand-title">KRONOS MRO</span>
+              <span className="brand-org">
+                {isEconova ? "Red Econova" : "Ecopetrol S.A."}
+              </span>
+            </div>
+          </div>
           <button
             type="button"
             className="rail-collapse-btn"
@@ -289,40 +307,15 @@ export function App() {
           </button>
           <button
             type="button"
-            className="mobile-close-btn rail-close-floating"
+            className="mobile-close-btn"
             aria-label="Cerrar menú"
             onClick={() => setMobileMenuOpen(false)}
           >
             ✕
           </button>
-          <div className="rail-hero-card">
-            <img
-              src={
-                isEconova
-                  ? colorMode === "dark"
-                    ? "/kronos-logo-econova-dark.png"
-                    : "/kronos-logo-econova.png"
-                  : colorMode === "dark"
-                    ? "/kronos-logo-ecopetrol-dark.png"
-                    : "/kronos-logo-ecopetrol.png"
-              }
-              alt="Logo KRONOS MRO"
-              className="rail-hero-logo"
-            />
-          </div>
-          <div className="brand-text" style={{ width: "100%", textAlign: "center" }}>
-            <span className="brand-title">
-              {isEconova ? "KRONOS · Bodega Econova" : "KRONOS · Ecopetrol MRO"}
-            </span>
-            <span className="brand-org">
-              {isEconova ? "Red Econova · Operación Bodega" : "Ecopetrol S.A. · Repuestos a Tiempo"}
-            </span>
-          </div>
         </div>
 
         <nav className="rail-nav">
-          {/* GRUPO 1: OPERACIÓN DIARIA */}
-          <div className="rail-group-label">Operación diaria</div>
           <button
             className={`rail-link ${activeView === "home" ? "is-active" : ""}`}
             onClick={() => goTo("home")}
@@ -349,8 +342,8 @@ export function App() {
             <span className="rail-badge">{kpis?.total_skus ?? materials.length}</span>
           </button>
 
-          {/* GRUPO 2: ANALÍTICA Y DECISIONES */}
-          <div className="rail-group-label">Analítica y Decisiones</div>
+          <div className="rail-divider" role="separator" />
+
           {isAdmin && (
             <button
               className={`rail-link ${activeView === "graph" ? "is-active" : ""}`}
@@ -395,10 +388,9 @@ export function App() {
             <span>Asistente IA</span>
           </button>
 
-          {/* GRUPO 3: SISTEMA (SOLO ADMIN) */}
           {isAdmin && (
             <>
-              <div className="rail-group-label">Sistema</div>
+              <div className="rail-divider" role="separator" />
               <button
                 className={`rail-link ${activeView === "settings" ? "is-active" : ""}`}
                 onClick={() => goTo("settings")}
@@ -413,6 +405,28 @@ export function App() {
             </>
           )}
         </nav>
+
+        <div className="rail-user-footer">
+          <div className="rail-user-meta">
+            <div className="topbar-avatar" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+            </div>
+            <div className="topbar-welcome-text">
+              <span className="topbar-welcome-title">{user.display_name}</span>
+              <span className="topbar-welcome-sub">@{user.username}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn-secondary btn-sm rail-logout-btn"
+            onClick={() => void handleLogout()}
+          >
+            Cambiar cuenta
+          </button>
+        </div>
       </aside>
 
       <div className="workspace">
@@ -432,54 +446,17 @@ export function App() {
                 {sidebarOpen ? <path d="m16 15-3-3 3-3" /> : <path d="m14 9 3 3-3 3" />}
               </svg>
             </button>
-            {!sidebarOpen && (
-              <button
-                type="button"
-                className="topbar-back-btn"
-                aria-label="Volver al Login"
-                title="Volver al Login"
-                onClick={() => void handleLogout()}
-              >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M19 12H5" />
-                  <path d="m12 19-7-7 7-7" />
-                </svg>
-              </button>
-            )}
-            <button
-              type="button"
-              className="mobile-back-btn"
-              aria-label="Volver al Login"
-              title="Volver al Login"
-              onClick={() => void handleLogout()}
-            >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M19 12H5" />
-                <path d="m12 19-7-7 7-7" />
-              </svg>
-            </button>
             <button
               className="mobile-menu-btn"
               type="button"
               aria-label="Abrir menú"
               onClick={() => setMobileMenuOpen((v) => !v)}
             >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <path d="M4 7h16M4 12h16M4 17h16" />
               </svg>
             </button>
-            <div className="topbar-welcome">
-              <div className="topbar-avatar" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-              </div>
-              <div className="topbar-welcome-text">
-                <span className="topbar-welcome-title">Bienvenido, {user.display_name}</span>
-                <span className="topbar-welcome-sub">@{user.username}</span>
-              </div>
-            </div>
+            <span className="topbar-view-title">{VIEW_TITLES[activeView]}</span>
           </div>
 
           <div className="topbar-actions">
@@ -556,6 +533,7 @@ export function App() {
                   setActiveView("graph");
                 }}
                 onOpenQrLabels={() => setShowQrModal(true)}
+                onOpenCreateModal={() => setShowCreateModal(true)}
                 onMaterialUpdated={(msg) => {
                   notify(msg || "Producto actualizado.");
                   void refreshDashboard();
@@ -640,7 +618,7 @@ export function App() {
             <span>Bodega</span>
           </button>
 
-          {isAdmin && (
+          {isAdmin ? (
             <button
               type="button"
               className={`mobile-nav-btn ${activeView === "graph" ? "is-active" : ""}`}
@@ -655,19 +633,19 @@ export function App() {
               </svg>
               <span>Grafo</span>
             </button>
+          ) : (
+            <button
+              type="button"
+              className={`mobile-nav-btn ${activeView === "orders" ? "is-active" : ""}`}
+              onClick={() => goTo("orders")}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+              </svg>
+              <span>Órdenes</span>
+            </button>
           )}
-
-          <button
-            type="button"
-            className={`mobile-nav-btn ${activeView === "orders" ? "is-active" : ""}`}
-            onClick={() => goTo("orders")}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
-            <span>Órdenes</span>
-          </button>
 
           <button
             type="button"

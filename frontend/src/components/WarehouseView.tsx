@@ -15,6 +15,7 @@ interface WarehouseViewProps {
   onOpenQrLabels: () => void;
   onOpenCreateModal: () => void;
   onPhotoUpdated: () => void;
+  embedded?: boolean;
 }
 
 function extractSkuFromQrText(rawText: string): string {
@@ -50,6 +51,7 @@ export function WarehouseView({
   onOpenQrLabels,
   onOpenCreateModal,
   onPhotoUpdated,
+  embedded = false,
 }: WarehouseViewProps) {
   const [mode, setMode] = useState<"out" | "in">("out");
   const [qty, setQty] = useState(1);
@@ -337,6 +339,13 @@ export function WarehouseView({
   };
 
   if (!part) {
+    if (embedded) {
+      return (
+        <section className="panel warehouse-single-panel">
+          <p className="page-sub">No hay materiales disponibles en la bodega seleccionada.</p>
+        </section>
+      );
+    }
     return (
       <main className="view-container">
         <div className="page-head">
@@ -358,20 +367,13 @@ export function WarehouseView({
     (mode === "out" ? Math.max(0, part.stock_actual - safeQty) : part.stock_actual + safeQty);
   const isInvalidOut = mode === "out" && safeQty > part.stock_actual;
 
-  return (
-    <main className="view-container">
-      <div className="page-head">
-        <div>
-          <h1>Entradas y Salidas de Bodega</h1>
-          <p className="page-sub">
-            Escanea el QR o busca un producto para registrar su{" "}
-            {mode === "out" ? "salida de estantería" : "entrada a inventario"}.
-          </p>
-        </div>
-        <div className="wh-head-actions">
-          <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
-            + Nuevo producto
-          </button>
+  const panelContent = (
+    <section className="panel warehouse-single-panel" aria-label="Registro de movimiento de bodega">
+      {embedded && (
+        <div className="wh-embedded-modebar">
+          <span className="wh-section-kicker" style={{ marginBottom: 0 }}>
+            Tipo de movimiento en bodega
+          </span>
           <div className="mode-switch" role="group" aria-label="Tipo de movimiento">
             <button
               className={`mode-btn ${mode === "out" ? "is-active" : ""}`}
@@ -389,12 +391,10 @@ export function WarehouseView({
             </button>
           </div>
         </div>
-      </div>
-
-      <section className="panel warehouse-single-panel" aria-label="Registro de movimiento de bodega">
-        {/* Sección 1: Ubicar material */}
+      )}
+      {/* Sección 1: Ubicar material */}
         <div className="wh-lookup-block">
-          <div className="wh-section-kicker">1. Ubicar material (Buscador o Código QR)</div>
+          <div className="wh-section-kicker">Ubicar material</div>
           <div className="wh-lookup-row">
             <div className="search-field wh-search-input">
               <svg
@@ -521,7 +521,7 @@ export function WarehouseView({
         {/* Sección 2: Ficha del producto y registro */}
         <div className="wh-selected-card">
           <div className="wh-section-kicker">
-            2. Detalle del producto y cantidad a {mode === "out" ? "retirar" : "ingresar"}
+            Detalle y {mode === "out" ? "salida" : "entrada"}
           </div>
           <div className="wh-selected-head">
             <div className="wh-selected-identity">
@@ -711,6 +711,45 @@ export function WarehouseView({
           </div>
         </div>
       </section>
+  );
+
+  if (embedded) {
+    return panelContent;
+  }
+
+  return (
+    <main className="view-container">
+      <div className="page-head">
+        <div>
+          <h1>Entradas y Salidas de Bodega</h1>
+          <p className="page-sub">
+            Escanea el QR o busca un producto para registrar su{" "}
+            {mode === "out" ? "salida de estantería" : "entrada a inventario"}.
+          </p>
+        </div>
+        <div className="wh-head-actions">
+          <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
+            + Nuevo producto
+          </button>
+          <div className="mode-switch" role="group" aria-label="Tipo de movimiento">
+            <button
+              className={`mode-btn ${mode === "out" ? "is-active" : ""}`}
+              onClick={() => setMode("out")}
+              type="button"
+            >
+              Salida (-)
+            </button>
+            <button
+              className={`mode-btn ${mode === "in" ? "is-active" : ""}`}
+              onClick={() => setMode("in")}
+              type="button"
+            >
+              Entrada (+)
+            </button>
+          </div>
+        </div>
+      </div>
+      {panelContent}
     </main>
   );
 }

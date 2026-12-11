@@ -33,6 +33,7 @@ interface AdminMaterialsViewProps {
   onOpenFontumiBulk: (skus: string[]) => void;
   onFilterInGraph: (skus: string[]) => void;
   onOpenQrLabels: () => void;
+  onOpenCreateModal: () => void;
   onMaterialUpdated: (msg?: string) => void;
   onMaterialDeleted: (sku: string) => void;
 }
@@ -84,13 +85,15 @@ export function AdminMaterialsView({
   onOpenFontumiBulk,
   onFilterInGraph,
   onOpenQrLabels,
+  onOpenCreateModal,
   onMaterialUpdated,
   onMaterialDeleted,
 }: AdminMaterialsViewProps) {
-  const [subMode, setSubMode] = useState<"table" | "qr">("table");
+  const [subMode, setSubMode] = useState<"table" | "qr">(isAdmin ? "table" : "qr");
   const [fichaMaterial, setFichaMaterial] = useState<MaterialSummary | null | undefined>(undefined);
   const [movementMaterial, setMovementMaterial] = useState<MaterialSummary | null>(null);
-  const [openMenuSku, setOpenMenuSku] = useState<string | null>(null);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
   const selectedPart =
@@ -107,7 +110,7 @@ export function AdminMaterialsView({
   }, [inspectRequestNonce, selectedSku, materials]);
 
   useEffect(() => {
-    const closeMenu = () => setOpenMenuSku(null);
+    const closeMenu = () => setActionsMenuOpen(false);
     window.addEventListener("click", closeMenu);
     return () => window.removeEventListener("click", closeMenu);
   }, []);
@@ -119,6 +122,8 @@ export function AdminMaterialsView({
   );
 
   const allChecked = materials.length > 0 && selectedList.length === materials.length;
+  const activeExtraFiltersCount =
+    (warehouse !== "ALL" ? 1 : 0) + (categoryFilter !== "ALL" ? 1 : 0);
 
   const toggleAll = () => {
     if (allChecked) {
@@ -185,15 +190,18 @@ export function AdminMaterialsView({
     URL.revokeObjectURL(url);
   };
 
+  const latestAlert = alerts[0] || null;
+
   return (
     <main className="view-container">
       <div className="page-head">
         <div>
           <h1>Bodega · Materiales</h1>
           <p className="page-sub">
-            Mostrando {materials.length} de {totalCount} repuestos. Opera movimientos diarios con <strong>+ / -</strong> o abre la ficha técnica.
+            {materials.length} de {totalCount} repuestos visibles. Haz clic en una fila para ver la ficha técnica.
           </p>
         </div>
+
         <div className="page-head-actions">
           {!isAdmin && (
             <div className="seg-toggle seg-toggle-inline">
@@ -202,7 +210,7 @@ export function AdminMaterialsView({
                 className={subMode === "table" ? "is-active" : ""}
                 onClick={() => setSubMode("table")}
               >
-                Tabla SKUs
+                Lista
               </button>
               <button
                 type="button"
@@ -213,24 +221,46 @@ export function AdminMaterialsView({
               </button>
             </div>
           )}
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={onOpenQrLabels}
-          >
-            Etiquetas QR
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => onOpenFontumiModal(selectedPart?.material_id)}
-          >
-            Llamada Fontumi
-          </button>
+
+          <div className="actions-dropdown-wrap" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-expanded={actionsMenuOpen}
+              onClick={() => setActionsMenuOpen((v) => !v)}
+            >
+              Acciones ▾
+            </button>
+            {actionsMenuOpen && (
+              <div className="actions-dropdown-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onOpenQrLabels();
+                  }}
+                >
+                  Etiquetas QR
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onOpenFontumiModal(selectedPart?.material_id);
+                  }}
+                >
+                  Llamar (Fontumi)
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             className="btn-primary"
-            onClick={() => setFichaMaterial(null)}
+            onClick={onOpenCreateModal}
           >
             + Nuevo producto
           </button>
@@ -239,54 +269,53 @@ export function AdminMaterialsView({
 
       {subMode === "qr" && !isAdmin ? (
         <WarehouseView
+          embedded
           materials={materials}
           selectedSku={selectedSku}
           theme={theme}
           onSelectSku={onSelectSku}
           onMovementCommitted={onMovementCommitted}
           onOpenQrLabels={onOpenQrLabels}
-          onOpenCreateModal={() => setFichaMaterial(null)}
+          onOpenCreateModal={onOpenCreateModal}
           onPhotoUpdated={() => onMaterialUpdated("Foto actualizada.")}
         />
       ) : (
         <>
-          {alerts.length > 0 && (
-            <section className="live-alerts-stack" aria-label="Alertas en vivo desde bodega">
-              {alerts.slice(0, 2).map((al) => (
-                <div
-                  key={al.id}
-                  className={`live-alert-banner ${al.severity === "warning" ? "is-warning" : ""}`}
-                >
-                  <div>
-                    <strong>Alerta desde bodega:</strong> {al.message}
-                  </div>
-                  <div className="live-alert-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary btn-sm"
-                      onClick={() => {
-                        const found = materials.find((m) => m.material_id === al.material_id);
-                        if (found) setFichaMaterial(found);
-                      }}
-                    >
-                      Ver ficha
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary btn-sm"
-                      onClick={() => onAckAlert(al.id)}
-                    >
-                      Marcar revisada
-                    </button>
-                  </div>
+          {latestAlert && (
+            <section className="alert-collapse-box" aria-label="Alerta reciente de bodega">
+              <div className="alert-collapse-head">
+                <div className="alert-collapse-info">
+                  <span className="status-badge is-danger">
+                    {alerts.length} {alerts.length === 1 ? "alerta" : "alertas"}
+                  </span>
+                  <span className="alert-collapse-msg">{latestAlert.message}</span>
                 </div>
-              ))}
+                <div className="alert-collapse-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => {
+                      const found = materials.find((m) => m.material_id === latestAlert.material_id);
+                      if (found) setFichaMaterial(found);
+                    }}
+                  >
+                    Ver ficha
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary btn-sm"
+                    onClick={() => onAckAlert(latestAlert.id)}
+                  >
+                    Revisada
+                  </button>
+                </div>
+              </div>
             </section>
           )}
 
-          <section className="panel table-panel" aria-label="Tabla de materiales sin scroll horizontal">
+          <section className="panel table-panel" aria-label="Catálogo de materiales">
             <div className="materials-toolbar">
-              <div className="materials-toolbar-controls">
+              <div className="materials-toolbar-top">
                 <div className="search-field materials-search">
                   <svg
                     width="16"
@@ -306,38 +335,49 @@ export function AdminMaterialsView({
                     type="search"
                     value={searchQuery}
                     onChange={(e) => onSearchChange(e.target.value)}
-                    placeholder="Buscar por SKU, nombre, marca o ubicación..."
+                    placeholder="Buscar SKU, nombre, marca o ubicación..."
                     aria-label="Buscar material"
                   />
                 </div>
 
-                <select
-                  className="toolbar-select"
-                  aria-label="Filtrar por bodega"
-                  value={warehouse}
-                  onChange={(e) => onWarehouseChange(e.target.value)}
+                <button
+                  type="button"
+                  className={`btn-secondary mobile-filter-toggle ${mobileFiltersOpen ? "is-open" : ""}`}
+                  aria-expanded={mobileFiltersOpen}
+                  onClick={() => setMobileFiltersOpen((v) => !v)}
                 >
-                  <option value="ALL">Todas las bodegas</option>
-                  {warehouses.map((w) => (
-                    <option key={w} value={w}>
-                      {w}
-                    </option>
-                  ))}
-                </select>
+                  Filtros{activeExtraFiltersCount > 0 ? ` (${activeExtraFiltersCount})` : ""}
+                </button>
 
-                <select
-                  className="toolbar-select"
-                  aria-label="Filtrar por categoría"
-                  value={categoryFilter}
-                  onChange={(e) => onCategoryFilterChange(e.target.value)}
-                >
-                  <option value="ALL">Todas las categorías</option>
-                  {categories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                <div className={`materials-selects-group ${mobileFiltersOpen ? "is-open" : ""}`}>
+                  <select
+                    className="toolbar-select"
+                    aria-label="Filtrar por bodega"
+                    value={warehouse}
+                    onChange={(e) => onWarehouseChange(e.target.value)}
+                  >
+                    <option value="ALL">Todas las bodegas</option>
+                    {warehouses.map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className="toolbar-select"
+                    aria-label="Filtrar por categoría"
+                    value={categoryFilter}
+                    onChange={(e) => onCategoryFilterChange(e.target.value)}
+                  >
+                    <option value="ALL">Todas las categorías</option>
+                    {categories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="filter-pills" role="tablist" aria-label="Filtrar por estado">
@@ -362,8 +402,9 @@ export function AdminMaterialsView({
               </div>
             </div>
 
-            <div className="materials-table-fit-wrap">
-              <table className="data-table materials-table-5col">
+            {/* Vista Escritorio: Tabla holgada de 5 columnas */}
+            <div className="materials-desktop-table">
+              <table className="data-table materials-table-v4">
                 <thead>
                   <tr>
                     <th className="col-check">
@@ -374,17 +415,16 @@ export function AdminMaterialsView({
                         onChange={toggleAll}
                       />
                     </th>
-                    <th>Material / SKU</th>
-                    <th>Ubicación</th>
-                    <th>Clasificación</th>
-                    <th>Stock vs. Mínimo (ROP)</th>
-                    <th>Estado y Acción</th>
+                    <th className="col-material">Material / SKU</th>
+                    <th className="col-loc">Ubicación</th>
+                    <th className="col-stock">Stock vs. Mínimo</th>
+                    <th className="col-action">Estado y Acción</th>
                   </tr>
                 </thead>
                 <tbody>
                   {materials.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--ink-3)" }}>
+                      <td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--ink-3)" }}>
                         No hay materiales que coincidan con el filtro actual.
                       </td>
                     </tr>
@@ -414,41 +454,38 @@ export function AdminMaterialsView({
                             />
                           </td>
 
-                          <td className="col-material" data-label="Material / SKU">
+                          <td className="col-material">
                             <div className="part-primary-row">
                               {p.image_data && (
                                 <img src={p.image_data} alt={p.nombre} className="part-thumb" />
                               )}
                               <div className="mat-title-stack">
-                                <strong className="part-cell-name">{p.nombre}</strong>
+                                <strong className="mat-name-wrap">{p.nombre}</strong>
                                 <span className="mat-sub-line">
-                                  <span className="mono-tag">{p.material_id}</span> · {p.categoria} · {getBrand(p)}
+                                  <span className="mono-tag">{p.material_id}</span>
+                                  <span>· {p.categoria}</span>
+                                  <span>· {getBrand(p)}</span>
+                                  <span className="inline-class-chip" title={ecoTip}>
+                                    {p.abc_class}-{p.xyz_class} · {p.ved_class}
+                                    {ecoCode ? ` · Cl.${ecoCode}` : ""}
+                                  </span>
                                 </span>
                               </div>
                             </div>
                           </td>
 
-                          <td className="col-loc" data-label="Ubicación">
+                          <td className="col-loc">
                             <span className="wh-subtle-badge">{p.bodega}</span>
                             <span className="mono-coord loc-sub">{p.ubicacion}</span>
                           </td>
 
-                          <td className="col-class" data-label="Clasificación">
-                            <span className="matrix-tag" title={ecoTip}>
-                              {p.abc_class}-{p.xyz_class} · {p.ved_class}
-                            </span>
-                            <span className="class-sub" title={ecoTip}>
-                              {ecoCode ? `Clase ${ecoCode}` : p.pattern}
-                            </span>
-                          </td>
-
-                          <td className="col-stock" data-label="Stock vs. Mínimo (ROP)">
+                          <td className="col-stock">
                             <div className="stock-bar-meta">
                               <strong>
                                 {p.stock_actual} / {p.rop} {p.unidad_medida}
                               </strong>
                               {p.stock_transito > 0 && (
-                                <span className="transit-pill">En tránsito +{p.stock_transito}</span>
+                                <span className="transit-pill">+{p.stock_transito} tráns.</span>
                               )}
                             </div>
                             <div className="stock-progress-track" aria-hidden="true">
@@ -459,7 +496,7 @@ export function AdminMaterialsView({
                             </div>
                           </td>
 
-                          <td className="col-action" data-label="Estado y Acción" onClick={(e) => e.stopPropagation()}>
+                          <td className="col-action" onClick={(e) => e.stopPropagation()}>
                             <div className="row-action-cluster">
                               <span className={`status-badge ${statusBadgeClass(p.status)}`}>
                                 {p.status_label}
@@ -472,45 +509,6 @@ export function AdminMaterialsView({
                               >
                                 + / -
                               </button>
-                              <div className="kebab-wrap">
-                                <button
-                                  type="button"
-                                  className="kebab-btn"
-                                  aria-label={`Más opciones para ${p.material_id}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setOpenMenuSku((cur) =>
-                                      cur === p.material_id ? null : p.material_id
-                                    );
-                                  }}
-                                >
-                                  ⋮
-                                </button>
-                                {openMenuSku === p.material_id && (
-                                  <div className="kebab-menu-pop" role="menu">
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenMenuSku(null);
-                                        setFichaMaterial(p);
-                                      }}
-                                    >
-                                      Ver ficha técnica
-                                    </button>
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setOpenMenuSku(null);
-                                        onOpenFontumiModal(p.material_id);
-                                      }}
-                                    >
-                                      Llamar Fontumi
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
                             </div>
                           </td>
                         </tr>
@@ -519,6 +517,98 @@ export function AdminMaterialsView({
                   )}
                 </tbody>
               </table>
+            </div>
+
+            {/* Vista Teléfono (<= 768px): Tarjetas limpias sin scroll horizontal */}
+            <div className="sku-mobile-cards">
+              {materials.length === 0 ? (
+                <p className="panel-meta" style={{ textAlign: "center", padding: 24, margin: 0 }}>
+                  No hay materiales que coincidan con el filtro actual.
+                </p>
+              ) : (
+                materials.map((p) => {
+                  const denom = Math.max(1, p.rop * 2, p.stock_actual);
+                  const fillPct = Math.min(100, Math.max(4, Math.round((p.stock_actual / denom) * 100)));
+                  const ecoCode = (p.ecopetrol_class || "").toUpperCase();
+                  const isChecked = selectedIds.has(p.material_id);
+
+                  return (
+                    <article
+                      key={p.material_id}
+                      className={`sku-mobile-card ${isChecked ? "is-selected" : ""}`}
+                      onClick={() => {
+                        onSelectSku(p.material_id);
+                        setFichaMaterial(p);
+                      }}
+                    >
+                      <div className="sku-mobile-card-top">
+                        <div className="sku-mobile-card-id" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Seleccionar ${p.material_id}`}
+                            checked={isChecked}
+                            onChange={() => toggleRow(p.material_id)}
+                          />
+                          <span className="mono-tag">{p.material_id}</span>
+                        </div>
+                        <span className={`status-badge ${statusBadgeClass(p.status)}`}>
+                          {p.status_label}
+                        </span>
+                      </div>
+
+                      <div className="sku-mobile-card-body">
+                        {p.image_data && (
+                          <img src={p.image_data} alt={p.nombre} className="part-thumb" />
+                        )}
+                        <div className="sku-mobile-card-info">
+                          <strong className="sku-mobile-card-title">{p.nombre}</strong>
+                          <span className="sku-mobile-card-meta">
+                            {p.bodega} · {p.ubicacion} · {p.abc_class}-{p.xyz_class} {p.ved_class}
+                            {ecoCode ? ` · Cl.${ecoCode}` : ""}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="sku-mobile-card-stock">
+                        <div className="stock-bar-meta">
+                          <span>
+                            Stock: <strong>{p.stock_actual}</strong> / Mín. {p.rop} {p.unidad_medida}
+                          </span>
+                          {p.stock_transito > 0 && (
+                            <span className="transit-pill">+{p.stock_transito} tráns.</span>
+                          )}
+                        </div>
+                        <div className="stock-progress-track" aria-hidden="true">
+                          <div
+                            className={`stock-progress-fill ${progressToneClass(p.status)}`}
+                            style={{ width: `${fillPct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="sku-mobile-card-foot" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => setMovementMaterial(p)}
+                        >
+                          + / - Movimiento
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-primary btn-sm"
+                          onClick={() => {
+                            onSelectSku(p.material_id);
+                            setFichaMaterial(p);
+                          }}
+                        >
+                          Ver ficha →
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
             </div>
           </section>
 

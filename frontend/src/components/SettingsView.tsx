@@ -31,6 +31,7 @@ export function SettingsView({
   onNotify,
   onDatasetChanged,
 }: SettingsViewProps) {
+  const [settingsTab, setSettingsTab] = useState<"data" | "integrations">("data");
   const [config, setConfig] = useState<FontumiConfig | null>(null);
   const [assistants, setAssistants] = useState<FontumiAssistantItem[]>([]);
   const [recentCalls, setRecentCalls] = useState<FontumiCallRecord[]>([]);
@@ -165,16 +166,37 @@ export function SettingsView({
     <main className="view-container">
       <div className="page-head">
         <div>
-          <h1>Configuración · Sistema e Integraciones</h1>
+          <h1>Configuración</h1>
           <p className="page-sub">
-            Centraliza credenciales Fontumi Voz (MCP), regla global de alertas automáticas, umbrales y gestión de datasets.
+            Datasets operativos, umbral de riesgo IRC e integraciones de voz y alertas.
           </p>
+        </div>
+
+        <div className="seg-toggle seg-toggle-inline" role="tablist" aria-label="Secciones de configuración">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={settingsTab === "data"}
+            className={settingsTab === "data" ? "is-active" : ""}
+            onClick={() => setSettingsTab("data")}
+          >
+            Datos y Umbrales
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={settingsTab === "integrations"}
+            className={settingsTab === "integrations" ? "is-active" : ""}
+            onClick={() => setSettingsTab("integrations")}
+          >
+            Fontumi y Telegram
+          </button>
         </div>
       </div>
 
-      <div className="settings-grid">
-        {/* BLOQUE 1: FONTUMI MCP */}
-        <section className="panel settings-card" aria-label="Integración Fontumi Voz MCP">
+      {settingsTab === "integrations" ? (
+        <div className="settings-single-col">
+          <section className="panel settings-card" aria-label="Integración Fontumi Voz MCP">
           <div className="panel-header">
             <div>
               <h2>Integraciones · Fontumi Voz (MCP)</h2>
@@ -205,6 +227,7 @@ export function SettingsView({
                 {assistants.length > 0 ? (
                   <select
                     id="cfg-asst-id"
+                    className="toolbar-select"
                     value={assistantId}
                     onChange={(e) => setAssistantId(Number(e.target.value))}
                   >
@@ -333,11 +356,30 @@ export function SettingsView({
           </div>
         </section>
 
-        {/* BLOQUE 2: UMBRALES, TELEGRAM Y DATASETS */}
+        <section className="panel settings-card" aria-label="Alertas Telegram Bot">
+          <div className="panel-header">
+            <div>
+              <h2>Alertas Telegram Bot</h2>
+              <span className="panel-meta">
+                Notificaciones automáticas en grupo cuando un retiro deja stock bajo o crítico
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowTelegramModal(true)}
+            >
+              Configurar Bot Telegram
+            </button>
+          </div>
+        </section>
+      </div>
+      ) : (
+      <div className="settings-single-col">
         <section className="panel settings-card" aria-label="Umbrales operativos y datos">
           <div className="panel-header">
             <div>
-              <h2>Umbrales, Alertas y Datos</h2>
+              <h2>Umbrales y Datasets Operativos</h2>
               <span className="panel-meta">
                 Parámetros de riesgo operativo y carga de catálogos Ecopetrol
               </span>
@@ -361,22 +403,6 @@ export function SettingsView({
                   Aplicar umbral IRC
                 </button>
               </div>
-            </div>
-
-            <div className="settings-divider" />
-
-            <div>
-              <strong>Alertas Telegram Bot</strong>
-              <p className="panel-meta" style={{ margin: "4px 0 10px" }}>
-                Configura el bot y grupo de Telegram para notificaciones automáticas de quiebre.
-              </p>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setShowTelegramModal(true)}
-              >
-                Configurar Bot Telegram
-              </button>
             </div>
 
             <div className="settings-divider" />
@@ -416,6 +442,7 @@ export function SettingsView({
           </div>
         </section>
       </div>
+      )}
 
       {showUploadModal && (
         <DatasetUploadModal

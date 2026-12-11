@@ -10,6 +10,7 @@
 ## Especificación y Planes
 - Especificación maestra: `docs/superpowers/specs/2026-12-10-repuestos-a-tiempo-ecopetrol-design.md`
 - Rediseño minimalista blanco + modo oscuro grafito (**implementado y verificado**): `docs/superpowers/specs/2026-12-11-rediseno-minimalista-blanco-modo-oscuro-design.md`
+- Rediseño V4 Opción B — Simplificación agresiva y responsividad Web/Móvil (**implementado y verificado**): `docs/superpowers/specs/2026-12-11-rediseno-interfaz-web-movil-v4-design.md` y plan `docs/superpowers/plans/2026-12-11-rediseno-interfaz-web-movil-v4-plan.md` (`DESIGN.md` en raíz).
 - Plan de implementación inicial (completado): `docs/superpowers/plans/2026-12-11-repuestos-a-tiempo-plan.md`
 - Plan de fusión KRONOS MRO + Login dual Ecopetrol/Econova (**implementado y verificado**): `docs/superpowers/plans/2026-12-11-fusion-kronos-mro-y-roles-econova.md`
 
