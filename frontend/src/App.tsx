@@ -14,12 +14,13 @@ import { CreateMaterialModal } from "./components/CreateMaterialModal";
 import { FontumiCallModal } from "./components/FontumiCallModal";
 import { ImpactGraphView } from "./components/ImpactGraphView";
 import { LoginView } from "./components/LoginView";
+import { OrdersScenariosView } from "./components/OrdersScenariosView";
 import { QrLabelsModal } from "./components/QrLabelsModal";
+import { SettingsView } from "./components/SettingsView";
 import { ThemeToggle } from "./components/ThemeToggle";
-import { WarehouseView } from "./components/WarehouseView";
 import type { AlertRecord, ColorMode, DashboardResponse, LoginResponse, UserProfile } from "./types";
 
-type ViewId = "home" | "warehouse" | "graph" | "assistant";
+type ViewId = "home" | "warehouse" | "graph" | "orders" | "assistant" | "settings";
 
 export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -48,6 +49,7 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedSku, setSelectedSku] = useState<string>("");
   const [inspectNonce, setInspectNonce] = useState<number>(0);
+  const [graphHighlightSkus, setGraphHighlightSkus] = useState<string[]>([]);
 
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -56,6 +58,7 @@ export function App() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [fontumiModalSku, setFontumiModalSku] = useState<string | null>(null);
+  const [fontumiBulkSkus, setFontumiBulkSkus] = useState<string[]>([]);
   const [showFontumiModal, setShowFontumiModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -76,7 +79,7 @@ export function App() {
     fetchCurrentUser()
       .then((profile) => {
         setUser(profile);
-        setActiveView(profile.role === "admin" ? "home" : "warehouse");
+        setActiveView("home");
       })
       .catch(() => {
         setAuthToken(null);
@@ -131,10 +134,10 @@ export function App() {
     try {
       const data = await fetchDashboard({
         warehouse,
-        status: activeView === "warehouse" && user.role === "admin" ? statusFilter : "all",
-        q: searchQuery,
+        status: activeView === "warehouse" ? statusFilter : "all",
+        q: activeView === "warehouse" ? searchQuery : "",
         ecopetrol_class: "ALL",
-        category: activeView === "warehouse" && user.role === "admin" ? categoryFilter : "ALL",
+        category: activeView === "warehouse" ? categoryFilter : "ALL",
       });
       setDashboard(data);
       setError(null);
@@ -202,13 +205,21 @@ export function App() {
 
   const handleJumpFromAssistant = (sku: string) => {
     setSelectedSku(sku);
-    if (user?.role === "admin") {
-      setStatusFilter("all");
-      setActiveView("warehouse");
-      setInspectNonce((n) => n + 1);
-    } else {
-      setActiveView("warehouse");
-    }
+    setStatusFilter("all");
+    setActiveView("warehouse");
+    setInspectNonce((n) => n + 1);
+  };
+
+  const openFontumiSingle = (sku?: string) => {
+    setFontumiBulkSkus([]);
+    setFontumiModalSku(sku || null);
+    setShowFontumiModal(true);
+  };
+
+  const openFontumiBulk = (skus: string[]) => {
+    setFontumiBulkSkus(skus);
+    setFontumiModalSku(null);
+    setShowFontumiModal(true);
   };
 
   if (!authReady) {
@@ -235,6 +246,11 @@ export function App() {
   const materials = dashboard?.materials || [];
   const currency = dashboard?.dataset.currency || kpis?.currency || "COP";
 
+  const goTo = (v: ViewId) => {
+    setActiveView(v);
+    setMobileMenuOpen(false);
+  };
+
   return (
     <div className={`app-shell ${sidebarOpen ? "" : "is-sidebar-collapsed"}`.trim()}>
       {mobileMenuOpen && (
@@ -253,17 +269,7 @@ export function App() {
             title="Volver al Login"
             onClick={() => void handleLogout()}
           >
-            <svg
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M19 12H5" />
               <path d="m12 19-7-7 7-7" />
             </svg>
@@ -275,17 +281,7 @@ export function App() {
             title="Ocultar barra lateral"
             onClick={toggleSidebar}
           >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="18" height="18" rx="2" />
               <path d="M9 3v18" />
               <path d="m16 15-3-3 3-3" />
@@ -319,147 +315,103 @@ export function App() {
               {isEconova ? "KRONOS · Bodega Econova" : "KRONOS · Ecopetrol MRO"}
             </span>
             <span className="brand-org">
-              {isEconova ? "Red Econova · Bodega Inteligente" : "Ecopetrol S.A. · Repuestos a Tiempo"}
+              {isEconova ? "Red Econova · Operación Bodega" : "Ecopetrol S.A. · Repuestos a Tiempo"}
             </span>
           </div>
         </div>
 
         <nav className="rail-nav">
-          {isAdmin && (
-            <button
-              className={`rail-link ${activeView === "home" ? "is-active" : ""}`}
-              onClick={() => {
-                setActiveView("home");
-                setMobileMenuOpen(false);
-              }}
-              type="button"
-            >
-              <svg
-                className="nav-icon"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                <polyline points="9 22 9 12 15 12 15 22" />
-              </svg>
-              <span>Inicio</span>
-            </button>
-          )}
+          {/* GRUPO 1: OPERACIÓN DIARIA */}
+          <div className="rail-group-label">Operación diaria</div>
+          <button
+            className={`rail-link ${activeView === "home" ? "is-active" : ""}`}
+            onClick={() => goTo("home")}
+            type="button"
+          >
+            <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+              <polyline points="9 22 9 12 15 12 15 22" />
+            </svg>
+            <span>Inicio</span>
+          </button>
 
           <button
             className={`rail-link ${activeView === "warehouse" ? "is-active" : ""}`}
-            onClick={() => {
-              setActiveView("warehouse");
-              setMobileMenuOpen(false);
-            }}
+            onClick={() => goTo("warehouse")}
             type="button"
           >
-            {isAdmin ? (
-              <svg
-                className="nav-icon"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M3 10h18" />
-                <path d="M9 10v10" />
-              </svg>
-            ) : (
-              <svg
-                className="nav-icon"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-                <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-                <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-                <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-                <rect x="7" y="7" width="4" height="4" />
-                <rect x="13" y="7" width="4" height="4" />
-                <rect x="7" y="13" width="4" height="4" />
-                <path d="M13 13h4v4h-4z" />
-              </svg>
-            )}
-            <span>{isAdmin ? "Bodega · Materiales" : "Bodega & Escáner QR"}</span>
-            {isAdmin && <span className="rail-badge">{kpis?.total_skus ?? materials.length}</span>}
+            <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M3 10h18" />
+              <path d="M9 10v10" />
+            </svg>
+            <span>Bodega · Materiales</span>
+            <span className="rail-badge">{kpis?.total_skus ?? materials.length}</span>
           </button>
 
+          {/* GRUPO 2: ANALÍTICA Y DECISIONES */}
+          <div className="rail-group-label">Analítica y Decisiones</div>
           {isAdmin && (
             <button
               className={`rail-link ${activeView === "graph" ? "is-active" : ""}`}
-              onClick={() => {
-                setActiveView("graph");
-                setMobileMenuOpen(false);
-              }}
+              onClick={() => goTo("graph")}
               type="button"
             >
-              <svg
-                className="nav-icon"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
+              <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="5" cy="12" r="2.5" />
                 <circle cx="12" cy="6" r="2.5" />
                 <circle cx="12" cy="18" r="2.5" />
                 <circle cx="19" cy="12" r="2.5" />
-                <path d="M7.2 10.6 9.8 7.4" />
-                <path d="M7.2 13.4 9.8 16.6" />
-                <path d="M14.2 7.4 16.8 10.6" />
-                <path d="M14.2 16.6 16.8 13.4" />
+                <path d="M7.2 10.6 9.8 7.4M7.2 13.4 9.8 16.6M14.2 7.4 16.8 10.6M14.2 16.6 16.8 13.4" />
               </svg>
-              <span>Grafo de Impacto</span>
+              <span>Grafo &amp; Simulador</span>
             </button>
           )}
 
           <button
-            className={`rail-link ${activeView === "assistant" ? "is-active" : ""}`}
-            onClick={() => {
-              setActiveView("assistant");
-              setMobileMenuOpen(false);
-            }}
+            className={`rail-link ${activeView === "orders" ? "is-active" : ""}`}
+            onClick={() => goTo("orders")}
             type="button"
           >
-            <svg
-              className="nav-icon"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
+            <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="16" y1="13" x2="8" y2="13" />
+              <line x1="16" y1="17" x2="8" y2="17" />
+            </svg>
+            <span>Órdenes y Escenarios</span>
+          </button>
+
+          <button
+            className={`rail-link ${activeView === "assistant" ? "is-active" : ""}`}
+            onClick={() => goTo("assistant")}
+            type="button"
+          >
+            <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
               <path d="M8 10h8" />
               <path d="M8 14h5" />
             </svg>
-            <span>{isAdmin ? "Asistente IA" : "Asistente IA de Bodega"}</span>
+            <span>Asistente IA</span>
           </button>
+
+          {/* GRUPO 3: SISTEMA (SOLO ADMIN) */}
+          {isAdmin && (
+            <>
+              <div className="rail-group-label">Sistema</div>
+              <button
+                className={`rail-link ${activeView === "settings" ? "is-active" : ""}`}
+                onClick={() => goTo("settings")}
+                type="button"
+              >
+                <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+                <span>Configuración</span>
+              </button>
+            </>
+          )}
         </nav>
       </aside>
 
@@ -474,17 +426,7 @@ export function App() {
               title={sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"}
               onClick={toggleSidebar}
             >
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="3" y="3" width="18" height="18" rx="2" />
                 <path d="M9 3v18" />
                 {sidebarOpen ? <path d="m16 15-3-3 3-3" /> : <path d="m14 9 3 3-3 3" />}
@@ -498,17 +440,7 @@ export function App() {
                 title="Volver al Login"
                 onClick={() => void handleLogout()}
               >
-                <svg
-                  width="17"
-                  height="17"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M19 12H5" />
                   <path d="m12 19-7-7 7-7" />
                 </svg>
@@ -521,17 +453,7 @@ export function App() {
               title="Volver al Login"
               onClick={() => void handleLogout()}
             >
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M19 12H5" />
                 <path d="m12 19-7-7 7-7" />
               </svg>
@@ -548,16 +470,7 @@ export function App() {
             </button>
             <div className="topbar-welcome">
               <div className="topbar-avatar" aria-hidden="true">
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
                   <circle cx="12" cy="7" r="4" />
                 </svg>
@@ -586,23 +499,22 @@ export function App() {
           </main>
         ) : dashboard && kpis ? (
           <>
-            {activeView === "home" && isAdmin && (
+            {activeView === "home" && (
               <AdminHomeView
                 user={user}
                 materials={materials}
                 warehouses={dashboard.warehouses}
                 kpis={kpis}
                 alerts={dashboard.alerts}
+                isAdmin={isAdmin}
                 onOpenMaterials={(nextFilter) => {
                   setStatusFilter(nextFilter || "all");
                   setActiveView("warehouse");
                 }}
                 onOpenAssistant={() => setActiveView("assistant")}
                 onOpenGraph={() => setActiveView("graph")}
-                onOpenFontumiModal={(sku) => {
-                  setFontumiModalSku(sku || null);
-                  setShowFontumiModal(true);
-                }}
+                onOpenOrders={() => setActiveView("orders")}
+                onOpenFontumiModal={(sku) => openFontumiSingle(sku)}
                 onInspectSku={(sku) => {
                   setSelectedSku(sku);
                   setStatusFilter("all");
@@ -613,7 +525,7 @@ export function App() {
               />
             )}
 
-            {activeView === "warehouse" && isAdmin && (
+            {activeView === "warehouse" && (
               <AdminMaterialsView
                 materials={materials}
                 totalCount={kpis.total_skus}
@@ -631,13 +543,19 @@ export function App() {
                 alerts={dashboard.alerts}
                 selectedSku={selectedSku}
                 inspectRequestNonce={inspectNonce}
+                isAdmin={isAdmin}
+                operatorName={user.display_name}
+                theme={user.theme}
                 onSelectSku={setSelectedSku}
                 onAckAlert={(id) => void handleAckAlert(id)}
-                onOpenCreateModal={() => setShowCreateModal(true)}
-                onOpenFontumiModal={(sku) => {
-                  setFontumiModalSku(sku || null);
-                  setShowFontumiModal(true);
+                onMovementCommitted={handleMovementCommitted}
+                onOpenFontumiModal={(sku) => openFontumiSingle(sku)}
+                onOpenFontumiBulk={(skus) => openFontumiBulk(skus)}
+                onFilterInGraph={(skus) => {
+                  setGraphHighlightSkus(skus);
+                  setActiveView("graph");
                 }}
+                onOpenQrLabels={() => setShowQrModal(true)}
                 onMaterialUpdated={(msg) => {
                   notify(msg || "Producto actualizado.");
                   void refreshDashboard();
@@ -649,31 +567,29 @@ export function App() {
               />
             )}
 
-            {activeView === "warehouse" && !isAdmin && (
-              <WarehouseView
-                materials={materials}
-                selectedSku={selectedSku}
-                theme={user.theme}
-                onSelectSku={setSelectedSku}
-                onMovementCommitted={handleMovementCommitted}
-                onOpenQrLabels={() => setShowQrModal(true)}
-                onOpenCreateModal={() => setShowCreateModal(true)}
-                onPhotoUpdated={() => {
-                  notify("Foto del producto actualizada.");
-                  void refreshDashboard();
-                }}
-              />
-            )}
-
             {activeView === "graph" && isAdmin && (
               <ImpactGraphView
                 warehouses={dashboard.warehouses}
                 warehouse={warehouse}
+                materials={materials}
                 userDisplayName={user.display_name}
+                highlightSkus={graphHighlightSkus}
+                onClearHighlightSkus={() => setGraphHighlightSkus([])}
                 onNotify={notify}
-                onOpenFontumiForSku={(sku) => {
-                  setFontumiModalSku(sku);
-                  setShowFontumiModal(true);
+                onOpenFontumiForSku={(sku) => openFontumiSingle(sku)}
+                onMaterialsMerged={() => void refreshDashboard()}
+              />
+            )}
+
+            {activeView === "orders" && (
+              <OrdersScenariosView
+                materials={materials}
+                warehouse={warehouse}
+                isAdmin={isAdmin}
+                onInspectSku={(sku) => {
+                  setSelectedSku(sku);
+                  setActiveView("warehouse");
+                  setInspectNonce((n) => n + 1);
                 }}
               />
             )}
@@ -686,64 +602,49 @@ export function App() {
                 onJumpToSku={handleJumpFromAssistant}
               />
             )}
+
+            {activeView === "settings" && isAdmin && (
+              <SettingsView
+                warehouse={warehouse}
+                dataset={dashboard.dataset}
+                onNotify={notify}
+                onDatasetChanged={() => void refreshDashboard()}
+              />
+            )}
           </>
         ) : null}
 
         <nav className="mobile-bottom-nav" aria-label="Navegación rápida móvil">
-          {isAdmin && (
-            <button
-              type="button"
-              className={`mobile-nav-btn ${activeView === "home" ? "is-active" : ""}`}
-              onClick={() => {
-                setActiveView("home");
-                setMobileMenuOpen(false);
-              }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                <polyline points="9 22 9 12 15 12 15 22" />
-              </svg>
-              <span>Inicio</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`mobile-nav-btn ${activeView === "home" ? "is-active" : ""}`}
+            onClick={() => goTo("home")}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+              <polyline points="9 22 9 12 15 12 15 22" />
+            </svg>
+            <span>Inicio</span>
+          </button>
+
           <button
             type="button"
             className={`mobile-nav-btn ${activeView === "warehouse" ? "is-active" : ""}`}
-            onClick={() => {
-              setActiveView("warehouse");
-              setMobileMenuOpen(false);
-            }}
+            onClick={() => goTo("warehouse")}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              {isAdmin ? (
-                <>
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <path d="M3 10h18" />
-                  <path d="M9 10v10" />
-                </>
-              ) : (
-                <>
-                  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-                  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-                  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-                  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-                  <rect x="7" y="7" width="4" height="4" />
-                  <rect x="13" y="7" width="4" height="4" />
-                  <rect x="7" y="13" width="4" height="4" />
-                  <path d="M13 13h4v4h-4z" />
-                </>
-              )}
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M3 10h18" />
+              <path d="M9 10v10" />
             </svg>
-            <span>{isAdmin ? "Materiales" : "Bodega QR"}</span>
+            <span>Bodega</span>
           </button>
+
           {isAdmin && (
             <button
               type="button"
               className={`mobile-nav-btn ${activeView === "graph" ? "is-active" : ""}`}
-              onClick={() => {
-                setActiveView("graph");
-                setMobileMenuOpen(false);
-              }}
+              onClick={() => goTo("graph")}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="5" cy="12" r="2.5" />
@@ -755,46 +656,28 @@ export function App() {
               <span>Grafo</span>
             </button>
           )}
+
+          <button
+            type="button"
+            className={`mobile-nav-btn ${activeView === "orders" ? "is-active" : ""}`}
+            onClick={() => goTo("orders")}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+            </svg>
+            <span>Órdenes</span>
+          </button>
+
           <button
             type="button"
             className={`mobile-nav-btn ${activeView === "assistant" ? "is-active" : ""}`}
-            onClick={() => {
-              setActiveView("assistant");
-              setMobileMenuOpen(false);
-            }}
+            onClick={() => goTo("assistant")}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              <path d="M8 10h8" />
-              <path d="M8 14h5" />
             </svg>
-            <span>Asistente</span>
-          </button>
-          {!isAdmin && (
-            <button
-              type="button"
-              className="mobile-nav-btn"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setShowQrModal(true);
-              }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="4" y="4" width="16" height="16" rx="2" />
-                <path d="M9 9h6v6H9z" />
-              </svg>
-              <span>Etiquetas</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className={`mobile-nav-btn ${mobileMenuOpen ? "is-active" : ""}`}
-            onClick={() => setMobileMenuOpen((v) => !v)}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-              <path d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
-            <span>Menú</span>
+            <span>IA</span>
           </button>
         </nav>
       </div>
@@ -829,6 +712,7 @@ export function App() {
           materials={materials}
           warehouse={warehouse}
           initialMaterialId={fontumiModalSku || undefined}
+          bulkSkus={fontumiBulkSkus}
           onClose={() => setShowFontumiModal(false)}
           onNotified={(msg) => notify(msg)}
         />

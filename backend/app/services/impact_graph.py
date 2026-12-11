@@ -1573,3 +1573,39 @@ def record_simulation_audit(
         "usuario_responsable": responsible_user,
         "decision_humana": human_decision,
     }
+
+
+def list_simulation_audits(conn: sqlite3.Connection, limit: int = 50) -> list[dict[str, Any]]:
+    ensure_graph_seeded(conn)
+    rows = conn.execute(
+        """
+        SELECT id, fecha_simulacion, tipo_escenario, parametros_json,
+               resultado_resumen_json, usuario_responsable, decision_humana
+        FROM simulation_audit_log
+        ORDER BY id DESC
+        LIMIT ?
+        """,
+        (max(1, min(200, int(limit))),),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            params = json.loads(r["parametros_json"] or "{}")
+        except Exception:
+            params = {}
+        try:
+            res_summary = json.loads(r["resultado_resumen_json"] or "{}")
+        except Exception:
+            res_summary = {}
+        out.append(
+            {
+                "sim_id": int(r["id"]),
+                "fecha_simulacion": str(r["fecha_simulacion"]),
+                "tipo_escenario": str(r["tipo_escenario"]),
+                "params": params if isinstance(params, dict) else {},
+                "result_summary": res_summary if isinstance(res_summary, dict) else {},
+                "responsible_user": str(r["usuario_responsable"]),
+                "human_decision": str(r["decision_humana"]),
+            }
+        )
+    return out

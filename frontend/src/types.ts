@@ -576,6 +576,23 @@ export interface AssistantQueryResponse {
   intent?: string;
 }
 
+export interface MaterialMergeResponse {
+  ok: boolean;
+  kept_material: MaterialSummary;
+  merged_sku: string;
+  detail: string;
+}
+
+export interface SimulationAuditRecord {
+  sim_id: number;
+  fecha_simulacion: string;
+  tipo_escenario: string;
+  params: Record<string, unknown>;
+  result_summary: Record<string, unknown>;
+  responsible_user: string;
+  human_decision: string;
+}
+
 export interface DatasetInspectResponse {
   catalog_filename: string;
   consumptions_filename: string | null;

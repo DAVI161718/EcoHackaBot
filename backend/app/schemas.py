@@ -283,10 +283,23 @@ class MovementImpactResponse(BaseModel):
 
 class MovementCreateRequest(BaseModel):
     material_id: str
-    movement_type: Literal["out", "in"]
+    movement_type: Literal["out", "in", "transit"]
     quantity: int = Field(ge=1, le=100000)
     work_order: str = ""
+    notes: str = ""
     operator: str = "Operario Bodega"
+
+
+class MaterialMergeRequest(BaseModel):
+    keep_sku: str
+    merge_sku: str
+
+
+class MaterialMergeResponse(BaseModel):
+    ok: bool = True
+    kept_material: MaterialSummary
+    merged_sku: str
+    detail: str
 
 
 class MovementCreateResponse(BaseModel):
@@ -443,12 +456,14 @@ class FontumiConfigResponse(BaseModel):
 
 
 class FontumiConfigUpdateRequest(BaseModel):
+    mcp_url: str = ""
     access_token: str = ""
     refresh_token: str = ""
     client_id: str = ""
     assistant_id: int | None = None
     assistant_name: str = ""
     target_phone: str = ""
+    advisor_phone: str = ""
     enabled: bool = True
     auto_call_on_critical: bool = False
     import_local_oauth: bool = False
@@ -509,3 +524,13 @@ class GraphAuditRequest(BaseModel):
     result_summary: dict[str, Any] = Field(default_factory=dict)
     responsible_user: str = "Planificador MRO"
     human_decision: str = "APROBADO_REVISION"
+
+
+class SimulationAuditRecord(BaseModel):
+    sim_id: int
+    fecha_simulacion: str
+    tipo_escenario: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    result_summary: dict[str, Any] = Field(default_factory=dict)
+    responsible_user: str
+    human_decision: str

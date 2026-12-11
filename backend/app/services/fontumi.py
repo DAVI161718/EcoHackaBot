@@ -28,18 +28,31 @@ def ensure_fontumi_table(conn: sqlite3.Connection) -> None:
         """
         CREATE TABLE IF NOT EXISTS fontumi_config (
             id INTEGER PRIMARY KEY CHECK (id = 1),
+            mcp_url TEXT NOT NULL DEFAULT 'https://agents.fontumi.ai/mcp',
             access_token TEXT NOT NULL DEFAULT '',
             refresh_token TEXT NOT NULL DEFAULT '',
             client_id TEXT NOT NULL DEFAULT '',
             assistant_id INTEGER NOT NULL DEFAULT 24573,
             assistant_name TEXT NOT NULL DEFAULT 'Kronos assistant',
             target_phone TEXT NOT NULL DEFAULT '+573245032286',
+            advisor_phone TEXT NOT NULL DEFAULT '+573016342812',
             enabled INTEGER NOT NULL DEFAULT 1,
             auto_call_on_critical INTEGER NOT NULL DEFAULT 1,
             updated_at TEXT NOT NULL DEFAULT ''
         );
         """
     )
+    existing_cols = {
+        str(r["name"]) for r in conn.execute("PRAGMA table_info(fontumi_config)").fetchall()
+    }
+    if "mcp_url" not in existing_cols:
+        conn.execute(
+            "ALTER TABLE fontumi_config ADD COLUMN mcp_url TEXT NOT NULL DEFAULT 'https://agents.fontumi.ai/mcp'"
+        )
+    if "advisor_phone" not in existing_cols:
+        conn.execute(
+            "ALTER TABLE fontumi_config ADD COLUMN advisor_phone TEXT NOT NULL DEFAULT '+573016342812'"
+        )
     conn.commit()
 
 
@@ -108,19 +121,21 @@ def get_fontumi_settings(
     ensure_fontumi_table(conn)
     row = conn.execute(
         """
-        SELECT access_token, refresh_token, client_id, assistant_id, assistant_name,
-               target_phone, enabled, auto_call_on_critical, updated_at
+        SELECT mcp_url, access_token, refresh_token, client_id, assistant_id, assistant_name,
+               target_phone, advisor_phone, enabled, auto_call_on_critical, updated_at
         FROM fontumi_config
         WHERE id = 1
         """
     ).fetchone()
 
+    db_mcp_url = str(row["mcp_url"]).strip() if row and row["mcp_url"] else ""
     db_access = str(row["access_token"]).strip() if row else ""
     db_refresh = str(row["refresh_token"]).strip() if row else ""
     db_client_id = str(row["client_id"]).strip() if row else ""
     db_asst_id = int(row["assistant_id"]) if row and row["assistant_id"] else 0
     db_asst_name = str(row["assistant_name"]).strip() if row else ""
     db_phone = str(row["target_phone"]).strip() if row else ""
+    db_advisor = str(row["advisor_phone"]).strip() if row and row["advisor_phone"] else ""
     enabled = bool(row["enabled"]) if row else True
     auto_call = bool(row["auto_call_on_critical"]) if row else True
 
@@ -148,8 +163,13 @@ def get_fontumi_settings(
         or DEFAULT_FONTUMI_TARGET_PHONE
     )
     eff_advisor = (
-        normalize_phone_e164(env_advisor or DEFAULT_FONTUMI_ADVISOR_PHONE)
+        normalize_phone_e164(db_advisor or env_advisor or DEFAULT_FONTUMI_ADVISOR_PHONE)
         or DEFAULT_FONTUMI_ADVISOR_PHONE
+    )
+    eff_mcp_url = (
+        db_mcp_url
+        or os.environ.get("FONTUMI_MCP_URL", DEFAULT_FONTUMI_MCP_URL).strip()
+        or DEFAULT_FONTUMI_MCP_URL
     )
 
     if db_access or db_refresh:
@@ -168,8 +188,7 @@ def get_fontumi_settings(
         "configured": configured,
         "token_ready": token_ready,
         "local_oauth_available": local_available,
-        "mcp_url": os.environ.get("FONTUMI_MCP_URL", DEFAULT_FONTUMI_MCP_URL).strip()
-        or DEFAULT_FONTUMI_MCP_URL,
+        "mcp_url": eff_mcp_url,
         "assistant_id": eff_asst_id,
         "assistant_name": eff_asst_name,
         "target_phone": eff_phone,
@@ -188,12 +207,14 @@ def get_fontumi_settings(
 
 def save_fontumi_settings(
     conn: sqlite3.Connection,
+    mcp_url: str = "",
     access_token: str = "",
     refresh_token: str = "",
     client_id: str = "",
     assistant_id: int | None = None,
     assistant_name: str = "",
     target_phone: str = "",
+    advisor_phone: str = "",
     enabled: bool = True,
     auto_call_on_critical: bool = False,
     import_local_oauth: bool = False,
@@ -201,17 +222,19 @@ def save_fontumi_settings(
     ensure_fontumi_table(conn)
     existing = conn.execute(
         """
-        SELECT access_token, refresh_token, client_id, assistant_id, assistant_name, target_phone
+        SELECT mcp_url, access_token, refresh_token, client_id, assistant_id, assistant_name, target_phone, advisor_phone
         FROM fontumi_config WHERE id = 1
         """
     ).fetchone()
 
+    prev_mcp_url = str(existing["mcp_url"]).strip() if existing and existing["mcp_url"] else DEFAULT_FONTUMI_MCP_URL
     prev_access = str(existing["access_token"]).strip() if existing else ""
     prev_refresh = str(existing["refresh_token"]).strip() if existing else ""
     prev_client = str(existing["client_id"]).strip() if existing else ""
     prev_asst_id = int(existing["assistant_id"]) if existing and existing["assistant_id"] else DEFAULT_FONTUMI_ASSISTANT_ID
     prev_asst_name = str(existing["assistant_name"]).strip() if existing else DEFAULT_FONTUMI_ASSISTANT_NAME
     prev_phone = str(existing["target_phone"]).strip() if existing else ""
+    prev_advisor = str(existing["advisor_phone"]).strip() if existing and existing["advisor_phone"] else DEFAULT_FONTUMI_ADVISOR_PHONE
 
     if import_local_oauth:
         local = _read_local_mcp_auth_tokens()
@@ -227,6 +250,7 @@ def save_fontumi_settings(
         final_refresh = (refresh_token or "").strip() or prev_refresh
         final_client = (client_id or "").strip() or prev_client
 
+    final_mcp_url = (mcp_url or "").strip() or prev_mcp_url
     final_asst_id = int(assistant_id) if assistant_id and assistant_id > 0 else prev_asst_id
     final_asst_name = (assistant_name or "").strip() or prev_asst_name
     cleaned_phone = (target_phone or "").strip()
@@ -240,33 +264,46 @@ def save_fontumi_settings(
     else:
         final_phone = prev_phone
 
+    cleaned_advisor = (advisor_phone or "").strip()
+    if cleaned_advisor:
+        normalized_adv = normalize_phone_e164(cleaned_advisor)
+        if not normalized_adv:
+            raise ValueError("Ingresa un teléfono asesor válido en formato internacional.")
+        final_advisor = normalized_adv
+    else:
+        final_advisor = prev_advisor
+
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     with conn:
         conn.execute(
             """
             INSERT INTO fontumi_config (
-                id, access_token, refresh_token, client_id, assistant_id,
-                assistant_name, target_phone, enabled, auto_call_on_critical, updated_at
+                id, mcp_url, access_token, refresh_token, client_id, assistant_id,
+                assistant_name, target_phone, advisor_phone, enabled, auto_call_on_critical, updated_at
             )
-            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
+                mcp_url = excluded.mcp_url,
                 access_token = excluded.access_token,
                 refresh_token = excluded.refresh_token,
                 client_id = excluded.client_id,
                 assistant_id = excluded.assistant_id,
                 assistant_name = excluded.assistant_name,
                 target_phone = excluded.target_phone,
+                advisor_phone = excluded.advisor_phone,
                 enabled = excluded.enabled,
                 auto_call_on_critical = excluded.auto_call_on_critical,
                 updated_at = excluded.updated_at
             """,
             (
+                final_mcp_url,
                 final_access,
                 final_refresh,
                 final_client,
                 final_asst_id,
                 final_asst_name,
                 final_phone,
+                final_advisor,
                 1 if enabled else 0,
                 1 if auto_call_on_critical else 0,
                 now_iso,

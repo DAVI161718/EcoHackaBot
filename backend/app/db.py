@@ -905,6 +905,39 @@ def delete_material_in_db(conn: sqlite3.Connection, material_id: str) -> str:
     return sku
 
 
+def merge_materials_in_db(
+    conn: sqlite3.Connection, keep_sku: str, merge_sku: str
+) -> dict[str, Any]:
+    """Fusiona dos SKUs duplicados conservando keep_sku y sumando su stock físico y en tránsito."""
+    keep = get_material(conn, keep_sku)
+    if not keep:
+        raise LookupError(f"Material destino '{keep_sku}' no encontrado.")
+    dup = get_material(conn, merge_sku)
+    if not dup:
+        raise LookupError(f"Material duplicado '{merge_sku}' no encontrado.")
+    if keep["material_id"] == dup["material_id"]:
+        raise ValueError("Debes elegir dos SKUs diferentes para fusionar.")
+
+    combined_stock = int(keep.get("stock_actual") or 0) + int(dup.get("stock_actual") or 0)
+    combined_transit = int(keep.get("stock_transito") or 0) + int(dup.get("stock_transito") or 0)
+    combined_installed = max(
+        int(keep.get("cantidad_instalada") or 0),
+        int(dup.get("cantidad_instalada") or 0),
+    )
+
+    updated = update_material_in_db(
+        conn,
+        keep["material_id"],
+        {
+            "stock_actual": combined_stock,
+            "stock_transito": combined_transit,
+            "cantidad_instalada": combined_installed,
+        },
+    )
+    delete_material_in_db(conn, dup["material_id"])
+    return updated
+
+
 def update_material_photo_in_db(
     conn: sqlite3.Connection, material_id: str, image_data: str
 ) -> dict[str, Any]:
@@ -1081,9 +1114,10 @@ def forecast_result_from_material(mat: dict[str, Any]) -> ForecastResult:
 def record_movement(
     conn: sqlite3.Connection,
     material_id: str,
-    movement_type: Literal["out", "in"],
+    movement_type: Literal["out", "in", "transit"],
     quantity: int,
     work_order: str = "",
+    notes: str = "",
     operator: str = "Operario Bodega",
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     mat = get_material(conn, material_id)
@@ -1095,6 +1129,7 @@ def record_movement(
         raise ValueError("La cantidad debe ser mayor a cero.")
 
     stock_before = int(mat["stock_actual"])
+    transit_before = int(mat.get("stock_transito") or 0)
     if movement_type == "out" and qty > stock_before:
         raise ValueError(
             f"Stock insuficiente para {mat['material_id']}: disponibles {stock_before} uds, solicitadas {qty} uds."
@@ -1103,13 +1138,22 @@ def record_movement(
     ds = get_active_dataset(conn)
     currency = ds["currency"] if ds else "COP"
 
-    stock_after = stock_before - qty if movement_type == "out" else stock_before + qty
+    if movement_type == "out":
+        stock_after = stock_before - qty
+        transit_after = transit_before
+    elif movement_type == "in":
+        stock_after = stock_before + qty
+        transit_after = transit_before
+    else:
+        stock_after = stock_before
+        transit_after = transit_before + qty
+
     updated_input = {
         "material_id": mat["material_id"],
         "bodega": mat["bodega"],
         "categoria": mat["categoria"],
         "stock_actual": stock_after,
-        "stock_transito": mat.get("stock_transito", 0),
+        "stock_transito": transit_after,
         "lead_time_dias": mat["lead_time_dias"],
         "costo_unitario": mat["costo_unitario"],
         "costo_parada_dia": mat.get("costo_parada_dia", 0.0),
@@ -1143,6 +1187,7 @@ def record_movement(
             """
             UPDATE materials SET
                 stock_actual = ?,
+                stock_transito = ?,
                 net_position = ?,
                 safety_stock = ?,
                 safety_stock_method = ?,
@@ -1172,6 +1217,7 @@ def record_movement(
             """,
             (
                 stock_after,
+                transit_after,
                 opt.net_position,
                 opt.safety_stock,
                 opt.safety_stock_method,
@@ -1201,6 +1247,9 @@ def record_movement(
             ),
         )
 
+        ot_clean = work_order.strip() or "Sin OT"
+        if notes.strip():
+            ot_clean = f"{ot_clean} · {notes.strip()}"
         cur_mov = conn.execute(
             """
             INSERT INTO movements (
@@ -1214,7 +1263,7 @@ def record_movement(
                 qty,
                 stock_before,
                 stock_after,
-                work_order.strip() or "Sin OT",
+                ot_clean,
                 operator.strip() or "Operario Bodega",
                 1 if triggered_alert else 0,
                 now_iso,
@@ -1269,7 +1318,7 @@ def record_movement(
         "quantity": qty,
         "stock_before": stock_before,
         "stock_after": stock_after,
-        "work_order": work_order.strip() or "Sin OT",
+        "work_order": ot_clean,
         "operator": operator.strip() or "Operario Bodega",
         "triggered_alert": triggered_alert,
         "created_at": now_iso,
