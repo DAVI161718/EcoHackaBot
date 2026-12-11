@@ -9,17 +9,17 @@ import {
   logout,
   setAuthToken,
 } from "./api";
+import { AdminMaterialsView } from "./components/AdminMaterialsView";
 import { AssistantOverstockView } from "./components/AssistantOverstockView";
 import { DatasetUploadModal } from "./components/DatasetUploadModal";
 import { LoginView } from "./components/LoginView";
-import { PlannerView } from "./components/PlannerView";
 import { QrLabelsModal } from "./components/QrLabelsModal";
 import { TelegramConfigModal } from "./components/TelegramConfigModal";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { WarehouseView } from "./components/WarehouseView";
 import type { AlertRecord, ColorMode, DashboardResponse, LoginResponse, UserProfile } from "./types";
 
-type ViewId = "planner" | "warehouse" | "assistant";
+type ViewId = "warehouse" | "assistant";
 
 export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -32,14 +32,14 @@ export function App() {
     }
   });
 
-  const [activeView, setActiveView] = useState<ViewId>("planner");
+  const [activeView, setActiveView] = useState<ViewId>("warehouse");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [warehouse, setWarehouse] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [ecopetrolClass, setEcopetrolClass] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedSku, setSelectedSku] = useState<string>("");
+  const [inspectNonce, setInspectNonce] = useState<number>(0);
 
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -68,7 +68,7 @@ export function App() {
     fetchCurrentUser()
       .then((profile) => {
         setUser(profile);
-        setActiveView(profile.role === "warehouse" ? "warehouse" : "planner");
+        setActiveView("warehouse");
       })
       .catch(() => {
         setAuthToken(null);
@@ -111,9 +111,9 @@ export function App() {
     try {
       const data = await fetchDashboard({
         warehouse,
-        status: activeView === "planner" && user.role === "admin" ? statusFilter : "all",
+        status: activeView === "warehouse" && user.role === "admin" ? statusFilter : "all",
         q: searchQuery,
-        ecopetrol_class: activeView === "planner" && user.role === "admin" ? ecopetrolClass : "ALL",
+        ecopetrol_class: "ALL",
       });
       setDashboard(data);
       setError(null);
@@ -128,7 +128,7 @@ export function App() {
     } finally {
       setLoading(false);
     }
-  }, [user, warehouse, statusFilter, ecopetrolClass, searchQuery, activeView]);
+  }, [user, warehouse, statusFilter, searchQuery, activeView]);
 
   useEffect(() => {
     if (user) {
@@ -150,7 +150,7 @@ export function App() {
       theme: session.theme,
     };
     setUser(profile);
-    setActiveView(profile.role === "warehouse" ? "warehouse" : "planner");
+    setActiveView("warehouse");
     setStatusFilter("all");
     notify(`Sesión iniciada como ${profile.display_name}`);
   };
@@ -177,16 +177,12 @@ export function App() {
     void refreshDashboard();
   };
 
-  const handleJumpToWarehouse = (sku: string) => {
-    setSelectedSku(sku);
-    setActiveView("warehouse");
-  };
-
   const handleJumpFromAssistant = (sku: string) => {
     setSelectedSku(sku);
     if (user?.role === "admin") {
       setStatusFilter("all");
-      setActiveView("planner");
+      setActiveView("warehouse");
+      setInspectNonce((n) => n + 1);
     } else {
       setActiveView("warehouse");
     }
@@ -253,15 +249,15 @@ export function App() {
         </div>
 
         <nav className="rail-nav">
-          {isAdmin && (
-            <button
-              className={`rail-link ${activeView === "planner" ? "is-active" : ""}`}
-              onClick={() => {
-                setActiveView("planner");
-                setMobileMenuOpen(false);
-              }}
-              type="button"
-            >
+          <button
+            className={`rail-link ${activeView === "warehouse" ? "is-active" : ""}`}
+            onClick={() => {
+              setActiveView("warehouse");
+              setMobileMenuOpen(false);
+            }}
+            type="button"
+          >
+            {isAdmin ? (
               <svg
                 className="nav-icon"
                 width="18"
@@ -273,45 +269,34 @@ export function App() {
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
-                <rect x="3" y="3" width="7" height="9" rx="1.5" />
-                <rect x="14" y="3" width="7" height="5" rx="1.5" />
-                <rect x="14" y="12" width="7" height="9" rx="1.5" />
-                <rect x="3" y="16" width="7" height="5" rx="1.5" />
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M3 10h18" />
+                <path d="M9 10v10" />
               </svg>
-              <span>Panel del Planificador</span>
-              <span className="rail-badge">{kpis?.critical_count ?? 0}</span>
-            </button>
-          )}
-
-          <button
-            className={`rail-link ${activeView === "warehouse" ? "is-active" : ""}`}
-            onClick={() => {
-              setActiveView("warehouse");
-              setMobileMenuOpen(false);
-            }}
-            type="button"
-          >
-            <svg
-              className="nav-icon"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-              <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-              <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-              <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-              <rect x="7" y="7" width="4" height="4" />
-              <rect x="13" y="7" width="4" height="4" />
-              <rect x="7" y="13" width="4" height="4" />
-              <path d="M13 13h4v4h-4z" />
-            </svg>
-            <span>Bodega &amp; Escáner QR</span>
+            ) : (
+              <svg
+                className="nav-icon"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                <rect x="7" y="7" width="4" height="4" />
+                <rect x="13" y="7" width="4" height="4" />
+                <rect x="7" y="13" width="4" height="4" />
+                <path d="M13 13h4v4h-4z" />
+              </svg>
+            )}
+            <span>{isAdmin ? "Bodega · Materiales" : "Bodega & Escáner QR"}</span>
+            {isAdmin && <span className="rail-badge">{kpis?.total_skus ?? materials.length}</span>}
           </button>
 
           <button
@@ -340,31 +325,74 @@ export function App() {
             <span>{isAdmin ? "Asistente IA & Sobrestock" : "Asistente IA de Bodega"}</span>
           </button>
 
-          <button
-            className="rail-secondary-btn"
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setShowQrModal(true);
-            }}
-          >
-            Generar Etiquetas QR Demo
-          </button>
+          <div className="rail-divider" aria-hidden="true" />
 
-          {isAdmin && (
+          {isAdmin ? (
+            <>
+              <button
+                className="rail-secondary-btn"
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowUploadModal(true);
+                }}
+              >
+                <span>Cargar Dataset Ecopetrol</span>
+              </button>
+
+              <a
+                className="rail-secondary-btn"
+                href={exportPurchaseOrdersUrl("xlsx", warehouse)}
+                download="ecopetrol_preordenes_sap.xlsx"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <span>Exportar SAP (.xlsx)</span>
+              </a>
+
+              <a
+                className="rail-secondary-btn"
+                href={exportPurchaseOrdersUrl("csv", warehouse)}
+                download="ecopetrol_preordenes_sap.csv"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <span>Exportar CSV SAP</span>
+              </a>
+
+              <button
+                className="rail-secondary-btn"
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowTelegramModal(true);
+                }}
+              >
+                <span>Alertas Telegram</span>
+                <span className="rail-badge" style={{ fontSize: 10 }}>
+                  {telegramActive ? "ON" : "OFF"}
+                </span>
+              </button>
+
+              <button
+                className="rail-secondary-btn"
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowQrModal(true);
+                }}
+              >
+                <span>Generar Etiquetas QR</span>
+              </button>
+            </>
+          ) : (
             <button
               className="rail-secondary-btn"
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                setShowTelegramModal(true);
+                setShowQrModal(true);
               }}
-              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
             >
-              <span>Alertas Telegram</span>
-              <span className="rail-badge" style={{ fontSize: 10 }}>
-                {telegramActive ? "ON" : "OFF"}
-              </span>
+              <span>Generar Etiquetas QR Demo</span>
             </button>
           )}
         </nav>
@@ -402,7 +430,7 @@ export function App() {
       </aside>
 
       <div className="workspace">
-        <header className="topbar">
+        <header className="topbar topbar-minimal">
           <div className="topbar-left">
             <button
               className="mobile-menu-btn"
@@ -414,86 +442,31 @@ export function App() {
                 <path d="M4 7h16M4 12h16M4 17h16" />
               </svg>
             </button>
-            <div className="search-field">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar repuesto por SKU, nombre, pasillo o equipo (ej. Válvula, PAS-C)..."
-              />
+            <div className="topbar-welcome">
+              <div className="topbar-avatar" aria-hidden="true">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+              </div>
+              <div className="topbar-welcome-text">
+                <span className="topbar-welcome-title">Bienvenido, {user.display_name}</span>
+                <span className="topbar-welcome-sub">@{user.username}</span>
+              </div>
             </div>
           </div>
 
           <div className="topbar-actions">
-            <select
-              className="plant-select"
-              aria-label="Seleccionar bodega"
-              value={warehouse}
-              onChange={(e) => setWarehouse(e.target.value)}
-            >
-              <option value="ALL">Todas las bodegas ({dashboard?.warehouses.length || 0})</option>
-              {(dashboard?.warehouses || []).map((w) => (
-                <option key={w} value={w}>
-                  {w}
-                </option>
-              ))}
-            </select>
-
-            {isAdmin && (
-              <>
-                <button
-                  className="btn-secondary topbar-upload-btn"
-                  type="button"
-                  onClick={() => setShowUploadModal(true)}
-                >
-                  Cargar Dataset Ecopetrol
-                </button>
-
-                <a
-                  className="btn-secondary topbar-export-csv"
-                  href={exportPurchaseOrdersUrl("csv", warehouse)}
-                  download="ecopetrol_preordenes_sap.csv"
-                >
-                  CSV SAP
-                </a>
-
-                <a
-                  className="btn-primary topbar-export-xlsx"
-                  href={exportPurchaseOrdersUrl("xlsx", warehouse)}
-                  download="ecopetrol_preordenes_sap.xlsx"
-                >
-                  Exportar Pre-Orden SAP (.xlsx)
-                </a>
-              </>
-            )}
-
             <ThemeToggle mode={colorMode} onToggle={toggleColorMode} />
-
-            <span className="topbar-session-pill" title={user.display_name}>
-              <strong>{user.username}</strong>
-            </span>
-
-            <button
-              type="button"
-              className="topbar-login-btn"
-              onClick={() => void handleLogout()}
-            >
-              Volver al Login
-            </button>
           </div>
         </header>
 
@@ -509,25 +482,27 @@ export function App() {
           </main>
         ) : dashboard && kpis ? (
           <>
-            {activeView === "planner" && isAdmin && (
-              <PlannerView
+            {activeView === "warehouse" && isAdmin && (
+              <AdminMaterialsView
                 materials={materials}
-                allCount={kpis.total_skus}
-                kpis={kpis}
+                totalCount={kpis.total_skus}
+                warehouses={dashboard.warehouses}
                 warehouse={warehouse}
+                onWarehouseChange={setWarehouse}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                statusFilter={statusFilter}
+                onStatusFilterChange={setStatusFilter}
+                kpis={kpis}
                 alerts={dashboard.alerts}
-                activeFilter={statusFilter}
-                onFilterChange={setStatusFilter}
-                classFilter={ecopetrolClass}
-                onClassFilterChange={setEcopetrolClass}
                 selectedSku={selectedSku}
+                inspectRequestNonce={inspectNonce}
                 onSelectSku={setSelectedSku}
                 onAckAlert={(id) => void handleAckAlert(id)}
-                onJumpToWarehouse={handleJumpToWarehouse}
               />
             )}
 
-            {activeView === "warehouse" && (
+            {activeView === "warehouse" && !isAdmin && (
               <WarehouseView
                 materials={materials}
                 selectedSku={selectedSku}
@@ -550,27 +525,6 @@ export function App() {
         ) : null}
 
         <nav className="mobile-bottom-nav" aria-label="Navegación rápida móvil">
-          {isAdmin && (
-            <button
-              type="button"
-              className={`mobile-nav-btn ${activeView === "planner" ? "is-active" : ""}`}
-              onClick={() => {
-                setActiveView("planner");
-                setMobileMenuOpen(false);
-              }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="7" height="9" rx="1.5" />
-                <rect x="14" y="3" width="7" height="5" rx="1.5" />
-                <rect x="14" y="12" width="7" height="9" rx="1.5" />
-                <rect x="3" y="16" width="7" height="5" rx="1.5" />
-              </svg>
-              <span>Plan</span>
-              {(kpis?.critical_count ?? 0) > 0 && (
-                <em className="mobile-nav-badge">{kpis?.critical_count}</em>
-              )}
-            </button>
-          )}
           <button
             type="button"
             className={`mobile-nav-btn ${activeView === "warehouse" ? "is-active" : ""}`}
@@ -580,16 +534,26 @@ export function App() {
             }}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-              <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-              <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-              <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-              <rect x="7" y="7" width="4" height="4" />
-              <rect x="13" y="7" width="4" height="4" />
-              <rect x="7" y="13" width="4" height="4" />
-              <path d="M13 13h4v4h-4z" />
+              {isAdmin ? (
+                <>
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M3 10h18" />
+                  <path d="M9 10v10" />
+                </>
+              ) : (
+                <>
+                  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                  <rect x="7" y="7" width="4" height="4" />
+                  <rect x="13" y="7" width="4" height="4" />
+                  <rect x="7" y="13" width="4" height="4" />
+                  <path d="M13 13h4v4h-4z" />
+                </>
+              )}
             </svg>
-            <span>Bodega QR</span>
+            <span>{isAdmin ? "Materiales" : "Bodega QR"}</span>
           </button>
           <button
             type="button"

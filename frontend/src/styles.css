@@ -352,8 +352,19 @@ body {
   border-color: transparent;
 }
 
+.rail-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 8px 0 2px;
+}
+
 .rail-secondary-btn {
   margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-decoration: none;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink-2);
@@ -455,6 +466,88 @@ body {
   gap: 12px;
   flex: 1;
   max-width: 560px;
+}
+
+.topbar-minimal .topbar-left {
+  max-width: none;
+  min-width: 0;
+}
+
+.topbar-welcome {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.topbar-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-soft-border);
+  color: var(--brand-ink);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.topbar-welcome-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar-welcome-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-1);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-welcome-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.25;
+}
+
+.materials-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.materials-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 360px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.materials-search {
+  flex: 1 1 240px;
+  max-width: 380px;
+}
+
+.materials-toolbar-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.materials-table-scroll {
+  max-height: calc(100vh - 255px);
+  min-height: 360px;
 }
 
 .mobile-menu-btn {
@@ -1858,6 +1951,17 @@ h3 {
   border: 1px solid var(--border);
 }
 
+.modal-card-wide {
+  max-width: 980px;
+}
+
+.modal-inspector-host .inspector-panel {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+}
+
 .modal-head {
   display: flex;
   align-items: center;
@@ -2808,6 +2912,30 @@ h3 {
     align-items: stretch;
     gap: 8px;
     padding: 10px 12px;
+  }
+
+  .topbar.topbar-minimal {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+  }
+
+  .topbar-minimal .topbar-left {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .topbar-minimal .topbar-actions {
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+
+  .materials-search {
+    max-width: none;
+    width: 100%;
   }
 
   .topbar-left {

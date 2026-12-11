@@ -25,10 +25,12 @@
 - `frontend/src/App.tsx`: estado `colorMode`, sincronización de `data-mode`, `localStorage`, `theme-color` y botón en `.topbar-actions`.
 - `frontend/src/components/LoginView.tsx`: esquina superior con `ThemeToggle`, `.login-logo-frame` y franja superior dinámica según rol.
 - `frontend/src/styles.css`: sistema completo de tokens `light`/`dark`, barra lateral minimalista, Login neutro, formularios nativos con `color-scheme` y soporte responsivo.
-- `frontend/src/components/PartInspector.tsx`, `SyntetosBoylanChart.tsx`, `BenchmarkView.tsx`, `DatasetUploadModal.tsx`, `TelegramConfigModal.tsx`, `WarehouseView.tsx`: migración de hexadecimales fijos a variables CSS para soporte completo en modo oscuro.
+- `frontend/src/components/PartInspector.tsx`, `SyntetosBoylanChart.tsx`, `BenchmarkView.tsx`, `DatasetUploadModal.tsx`, `TelegramConfigModal.tsx`, `WarehouseView.tsx`: migración de hexadecimales fijos a variables CSS para soporte completo en modo oscuro (y `onJumpToWarehouse` opcional en `PartInspector` para uso en modal).
+- `frontend/src/components/AdminMaterialsView.tsx`: vista minimalista de **Bodega · Materiales** para `admin` con tabla única, buscador/filtros discretos y modal de detalle bajo demanda al hacer clic en una fila (reemplaza al antiguo Panel del Planificador).
+- `frontend/src/App.tsx`: topbar simplificada con saludo `"Bienvenido, [Usuario]"` + avatar circular + `ThemeToggle`, menú lateral sin Panel del Planificador y con acciones administrativas (`Cargar Dataset`, `Exportar SAP .xlsx/.csv`, `Telegram`, `Etiquetas QR`).
 
 ## Verificaciones
 
 - `cd frontend; npx.cmd tsc --noEmit; npm.cmd run build`: exit code 0, bundle generado en `frontend/dist/`.
 - `.\.venv\Scripts\pytest.exe backend\tests -c backend\pytest.ini -v`: 23/23 pruebas pasaron.
-- `impeccable.cmd detect --json frontend/src/styles.css frontend/src/App.tsx frontend/src/components/LoginView.tsx frontend/src/components/ThemeToggle.tsx`: `[]` (0 hallazgos).
+- `impeccable.cmd detect --json frontend/src/styles.css frontend/src/App.tsx frontend/src/components/AdminMaterialsView.tsx`: `[]` (0 hallazgos).

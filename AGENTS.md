@@ -18,8 +18,8 @@ Sistema full-stack responsive (**FastAPI + SQLite + React 19 / TypeScript / Vite
 
 1. **Autenticación, Diseño Minimalista y Modo Oscuro (`backend/app/services/auth.py`, `LoginView.tsx`, `ThemeToggle.tsx`, `index.html`, `styles.css`):**
    - **Estética minimalista blanca (`data-mode="light"` por defecto) + modo oscuro grafito/pizarra (`data-mode="dark"`):** menús laterales, Login y superficies en blanco/neutro limpio en modo claro, y grafito `#0d0f12` / `#14171c` en modo oscuro con botón Sol/Luna en el Login y la barra superior (`localStorage`: `kronos_color_mode` + script anti-flash en `index.html`). Gráficas SVG tokenizadas con variables CSS y QR preservados sobre fondo blanco.
-   - **`admin` / `12345678` (Planificador MRO · Ecopetrol):** acentos institucionales verde Ecopetrol (`data-theme="ecopetrol"`), acceso completo al Panel del Planificador, Simulador What-If + Knapsack, Mapa Syntetos-Boylan, Benchmark ERP vs. IA, Bodega QR, Asistente IA, Carga de Dataset y Exportación SAP.
-   - **`usuario` / `12345678` (Encargado de Bodega · Red Econova):** acentos morado Econova (`data-theme="econova"`, `#6d28d9`), vista inicial en Bodega & Escáner QR, Asistente IA de Bodega y Etiquetas QR imprimibles (con endpoints administrativos protegidos por rol `403`). Botón **Volver al Login** visible en la barra superior y en el menú lateral.
+   - **`admin` / `12345678` (Planificador MRO · Ecopetrol):** acentos institucionales verde Ecopetrol (`data-theme="ecopetrol"`), barra superior minimalista (`Bienvenido, [Usuario]` + avatar circular + selector Claro/Oscuro), vista principal **Bodega · Materiales** (tabla única con buscador/filtros discretos y detalle modal bajo demanda al hacer clic, sin el antiguo Panel del Planificador), Asistente IA y utilidades en el menú lateral (Cargar Dataset, Exportar SAP `.xlsx`/`.csv`, Alertas Telegram y Etiquetas QR).
+   - **`usuario` / `12345678` (Encargado de Bodega · Red Econova):** acentos morado Econova (`data-theme="econova"`, `#6d28d9`), vista inicial en Bodega & Escáner QR, Asistente IA de Bodega y Etiquetas QR imprimibles (con endpoints administrativos protegidos por rol `403`). Botón **Volver al Login** en el menú lateral.
 2. **Backend (`backend/app/`):**
    - `services/auth.py`: sesiones en SQLite (`sessions` + `revoked_tokens`) y tokens firmados HMAC-SHA256 stateless para compatibilidad serverless (`Bearer` / `X-Session-Token`).
    - `services/forecasting.py`: clasificación ADI/CV², clase `XYZ`, detección de `Obsoleta`, auto-calibración *one-step-ahead* (SBA, Holt amortiguado, TSB) y backtesting vs. `SMA-3` en Python puro (sin dependencias pesadas).
@@ -37,8 +37,9 @@ Sistema full-stack responsive (**FastAPI + SQLite + React 19 / TypeScript / Vite
    - Scroll interno dedicado en todas las tablas y tarjetas largas (`styles.css`), selector de clase oficial (`B / A / C / D / E`), botón **Cargar Base Oficial (100 SKUs · A/B/C/D/E)** y botón **Volver al Login**.
    - **Adaptación móvil completa (`<= 820px`, `<= 768px`, `<= 640px`, `<= 420px`):** barra inferior fija móvil (`.mobile-bottom-nav`), drawer lateral con backdrop y cierre (`App.tsx`), tabla responsiva transformada en tarjetas sin scroll horizontal con botón **Ver detalle ↓** (`PlannerView.tsx`), simulador What-If colapsable en móvil (`WhatIfPortfolioBar.tsx`), grid KPI `2×2`, Bodega QR nativa sin marco falso en pantallas pequeñas, inputs `16px` anti-zoom iOS y modales tipo *bottom-sheet* (`index.html`, `styles.css`).
 
-## Despliegue en Producción (Vercel)
+## Despliegue en Producción (Vercel) y Repositorio GitHub
 - **URL Pública:** `https://repuestos-a-tiempo.vercel.app`
+- **Repositorio GitHub:** `https://github.com/DAVI161718/EcoHackaBot`
 - **Configuración:** `vercel.json` (Vite build `frontend/dist`, rewrite `/api/(.*)` -> `/api/index.py?__vercel_path=/api/$1`, y exclusión de `/kronos-*.png` en el fallback SPA), `api/index.py` (`VercelPathRewriteMiddleware` ASGI + `includeFiles` para `backend/app/**` y `data/**`), y `requirements.txt` ligero para Python Serverless.
 
 ## Cómo Arrancar y Verificar
