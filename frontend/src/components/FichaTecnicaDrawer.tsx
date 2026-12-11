@@ -177,14 +177,14 @@ export function FichaTecnicaDrawer({
   };
 
   return (
-    <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Ficha técnica de material" onClick={onClose}>
-      <aside className="side-drawer side-drawer-lg" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-head">
+    <div className="modal-backdrop modal-backdrop-top" role="dialog" aria-modal="true" aria-label="Ficha técnica de material" onClick={onClose}>
+      <div className="modal-card modal-card-form" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
           <div>
             <span className="mono-tag">{isNew ? "NUEVO SKU" : material.material_id}</span>
-            <h2>{isNew ? "Nuevo material maestro" : "Ficha técnica del material"}</h2>
+            <h2 style={{ margin: "4px 0 0" }}>{isNew ? "Nuevo material maestro" : "Ficha técnica del material"}</h2>
             {!isNew && (
-              <p className="panel-meta" style={{ marginTop: 2 }}>
+              <p className="panel-meta" style={{ margin: "3px 0 0" }}>
                 {material.matrix_label} · Riesgo {material.risk_index}/100 · {material.status_label}
               </p>
             )}
@@ -202,7 +202,7 @@ export function FichaTecnicaDrawer({
             className={`drawer-tab-btn ${activeTab === "identificacion" ? "is-active" : ""}`}
             onClick={() => setActiveTab("identificacion")}
           >
-            1. Identificación
+            Identificación
           </button>
           <button
             type="button"
@@ -211,7 +211,7 @@ export function FichaTecnicaDrawer({
             className={`drawer-tab-btn ${activeTab === "parametros" ? "is-active" : ""}`}
             onClick={() => setActiveTab("parametros")}
           >
-            2. Parámetros e Inventario
+            Parámetros e Inventario
           </button>
           <button
             type="button"
@@ -220,11 +220,12 @@ export function FichaTecnicaDrawer({
             className={`drawer-tab-btn ${activeTab === "ubicacion" ? "is-active" : ""}`}
             onClick={() => setActiveTab("ubicacion")}
           >
-            3. Ubicación y Equipo
+            Ubicación y Equipo
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="drawer-body">
+        <form onSubmit={handleSave} className="floating-modal-form">
+          <div className="drawer-body">
           {activeTab === "identificacion" && (
             <div className="drawer-tab-panel">
               <ProductPhotoPicker value={imageData} onChange={setImageData} />
@@ -336,7 +337,7 @@ export function FichaTecnicaDrawer({
                 </div>
                 <div className="form-field">
                   <label htmlFor="ft-rca">Regla RCA</label>
-                  <div style={{ display: "flex", gap: 6 }}>
+                  <div className="rca-select-pair">
                     <select
                       id="ft-rca"
                       value={tipoCodigo}
@@ -349,7 +350,6 @@ export function FichaTecnicaDrawer({
                       aria-label="Horizonte"
                       value={horizonteAnios}
                       onChange={(e) => setHorizonteAnios(Number(e.target.value) === 2 ? 2 : 1)}
-                      style={{ width: 88 }}
                     >
                       <option value={1}>1 año</option>
                       <option value={2}>2 años</option>
@@ -446,9 +446,10 @@ export function FichaTecnicaDrawer({
               </div>
 
               {!isNew && (
-                <div className="impact-alert is-ok">
-                  Stock de seguridad actual: <strong>{material.safety_stock}</strong> {material.unidad_medida} ·
-                  EOQ sugerido: <strong>{material.eoq}</strong> · Posición neta: <strong>{material.net_position}</strong>.
+                <div className="impact-alert impact-alert-inline is-ok">
+                  <span>
+                    Stock de seguridad actual: <strong>{material.safety_stock} {material.unidad_medida}</strong> · EOQ sugerido: <strong>{material.eoq}</strong> · Posición neta: <strong>{material.net_position}</strong>.
+                  </span>
                 </div>
               )}
             </div>
@@ -562,8 +563,9 @@ export function FichaTecnicaDrawer({
           )}
 
           {error && <div className="impact-alert is-danger">{error}</div>}
+          </div>
 
-          <div className="drawer-foot">
+          <div className="modal-foot modal-foot-end">
             <button type="button" className="btn-secondary" onClick={onClose}>
               Cerrar
             </button>
@@ -572,7 +574,7 @@ export function FichaTecnicaDrawer({
             </button>
           </div>
         </form>
-      </aside>
+      </div>
     </div>
   );
 }

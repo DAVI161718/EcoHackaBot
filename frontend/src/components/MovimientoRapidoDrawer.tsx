@@ -88,13 +88,13 @@ export function MovimientoRapidoDrawer({
   };
 
   return (
-    <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Movimiento rápido de stock" onClick={onClose}>
-      <aside className="side-drawer side-drawer-sm" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-head">
+    <div className="modal-backdrop modal-backdrop-top" role="dialog" aria-modal="true" aria-label="Movimiento rápido de stock" onClick={onClose}>
+      <div className="modal-card modal-card-sm" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
           <div>
             <span className="mono-tag">{material.material_id}</span>
-            <h2>Movimiento rápido de stock</h2>
-            <p className="panel-meta" style={{ marginTop: 2 }}>
+            <h2 style={{ margin: "4px 0 0" }}>Movimiento rápido de stock</h2>
+            <p className="panel-meta" style={{ margin: "3px 0 0" }}>
               {material.nombre} · {material.bodega} ({material.ubicacion})
             </p>
           </div>
@@ -103,7 +103,8 @@ export function MovimientoRapidoDrawer({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="drawer-body">
+        <form onSubmit={handleSubmit} className="floating-modal-form">
+          <div className="drawer-body">
           <div className="drawer-stock-strip">
             <div>
               <span>Stock actual</span>
@@ -185,8 +186,10 @@ export function MovimientoRapidoDrawer({
           </div>
 
           {movementType === "transit" && (
-            <div className="impact-alert is-ok">
-              Quedará en <strong>{material.stock_actual}</strong> físicos + <strong>{projectedTransit} en tránsito</strong>.
+            <div className="impact-alert impact-alert-inline is-ok">
+              <span>
+                Quedará en <strong>{material.stock_actual}</strong> físicos + <strong>{projectedTransit} en tránsito</strong>.
+              </span>
             </div>
           )}
 
@@ -234,8 +237,9 @@ export function MovimientoRapidoDrawer({
           )}
 
           {error && <div className="impact-alert is-danger">{error}</div>}
+          </div>
 
-          <div className="drawer-foot">
+          <div className="modal-foot modal-foot-end">
             <button type="button" className="btn-secondary" onClick={onClose}>
               Cancelar
             </button>
@@ -244,7 +248,7 @@ export function MovimientoRapidoDrawer({
             </button>
           </div>
         </form>
-      </aside>
+      </div>
     </div>
   );
 }
