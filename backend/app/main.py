@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from app.db import (
     compute_kpis,
     create_material_in_db,
+    delete_material_in_db,
     forecast_result_from_material,
     get_active_dataset,
     get_connection,
@@ -27,6 +28,7 @@ from app.db import (
     list_recent_movements,
     list_warehouses,
     record_movement,
+    update_material_in_db,
     update_material_photo_in_db,
 )
 from app.schemas import (
@@ -41,6 +43,7 @@ from app.schemas import (
     MaterialDetailResponse,
     MaterialPhotoUpdateRequest,
     MaterialSummary,
+    MaterialUpdateRequest,
     MovementCreateRequest,
     MovementCreateResponse,
     MovementImpactResponse,
@@ -331,6 +334,70 @@ def create_material(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.put("/api/materials/{sku}", response_model=MaterialCreateResponse)
+def update_material(
+    sku: str,
+    payload: MaterialUpdateRequest,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> MaterialCreateResponse:
+    token = extract_token_from_headers(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        if token:
+            user = get_user_by_token(conn, token)
+            if not user:
+                raise HTTPException(status_code=401, detail="Sesión inválida o expirada.")
+        ds = get_active_dataset(conn)
+        currency = ds.get("currency", "COP") if ds else "COP"
+        updated = update_material_in_db(conn, sku, payload.model_dump())
+        all_mats = list_materials(conn)
+        kpis = compute_kpis(
+            all_mats,
+            currency=currency,
+            on_time_delivery_pct=float(ds.get("on_time_delivery_pct", 0.0)) if ds else 0.0,
+            pending_plans_count=int(ds.get("pending_plans_count", 0)) if ds else 0,
+        )
+        return MaterialCreateResponse(
+            material=MaterialSummary(**updated),
+            kpis=kpis,
+            warehouses=list_warehouses(conn),
+            categories=list_categories(conn),
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.delete("/api/materials/{sku}")
+def delete_material(
+    sku: str,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> dict:
+    token = extract_token_from_headers(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        if token:
+            user = get_user_by_token(conn, token)
+            if not user:
+                raise HTTPException(status_code=401, detail="Sesión inválida o expirada.")
+        deleted_sku = delete_material_in_db(conn, sku)
+        return {
+            "ok": True,
+            "deleted_sku": deleted_sku,
+            "warehouses": list_warehouses(conn),
+            "categories": list_categories(conn),
+        }
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
         conn.close()
 

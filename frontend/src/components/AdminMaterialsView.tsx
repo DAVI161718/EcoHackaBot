@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AlertRecord, DashboardKPIs, MaterialSummary } from "../types";
-import { PartInspector, statusBadgeClass } from "./PartInspector";
+import { EditMaterialModal } from "./EditMaterialModal";
+import { statusBadgeClass } from "./PartInspector";
 
 interface AdminMaterialsViewProps {
   materials: MaterialSummary[];
@@ -22,7 +23,8 @@ interface AdminMaterialsViewProps {
   onSelectSku: (sku: string) => void;
   onAckAlert: (alertId: number) => void;
   onOpenCreateModal: () => void;
-  onMaterialUpdated: () => void;
+  onMaterialUpdated: (msg?: string) => void;
+  onMaterialDeleted: (sku: string) => void;
 }
 
 export function AdminMaterialsView({
@@ -46,10 +48,10 @@ export function AdminMaterialsView({
   onAckAlert,
   onOpenCreateModal,
   onMaterialUpdated,
+  onMaterialDeleted,
 }: AdminMaterialsViewProps) {
   const [detailOpen, setDetailOpen] = useState(false);
 
-  const currency = kpis.currency || "COP";
   const selectedPart =
     materials.find((m) => m.material_id === selectedSku) || materials[0] || null;
 
@@ -59,24 +61,13 @@ export function AdminMaterialsView({
     }
   }, [inspectRequestNonce, selectedSku]);
 
-  useEffect(() => {
-    if (!detailOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setDetailOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detailOpen]);
-
   return (
     <main className="view-container">
       <div className="page-head">
         <div>
           <h1>Bodega · Materiales</h1>
           <p className="page-sub">
-            Mostrando {materials.length} de {totalCount} repuestos registrados. Haz clic en cualquier material para ver su detalle.
+            Mostrando {materials.length} de {totalCount} repuestos registrados. Haz clic en cualquier producto para editar o eliminar.
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
@@ -215,7 +206,9 @@ export function AdminMaterialsView({
                 <th>Material / SKU</th>
                 <th>Ubicación</th>
                 <th>Matriz ABC-XYZ</th>
-                <th>Stock (+Tráns.) / ROP</th>
+                <th title="Stock físico en estantería (+ unidades en tránsito) / Punto de pedido mínimo (ROP)">
+                  Stock / Mínimo
+                </th>
                 <th>Lead Time</th>
                 <th>Recomendación IA</th>
                 <th>Estado</th>
@@ -267,10 +260,10 @@ export function AdminMaterialsView({
                     <td data-label="Matriz">
                       <span className="matrix-tag">{p.matrix_label}</span>
                     </td>
-                    <td data-label="Stock / ROP">
+                    <td data-label="Stock / Mínimo">
                       <strong>{p.stock_actual}</strong>
                       {p.stock_transito > 0 ? (
-                        <span className="mono-subtle"> (+{p.stock_transito})</span>
+                        <span className="mono-subtle"> (+{p.stock_transito} en camino)</span>
                       ) : null}{" "}
                       / {p.rop} {p.unidad_medida}
                     </td>
@@ -303,7 +296,7 @@ export function AdminMaterialsView({
                           setDetailOpen(true);
                         }}
                       >
-                        Ver detalle
+                        Editar
                       </button>
                     </td>
                   </tr>
@@ -315,36 +308,15 @@ export function AdminMaterialsView({
       </section>
 
       {detailOpen && selectedPart && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Detalle de ${selectedPart.material_id}`}
-          onClick={() => setDetailOpen(false)}
-        >
-          <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <h2>Detalle de Material · {selectedPart.material_id}</h2>
-                <span className="panel-meta">{selectedPart.nombre}</span>
-              </div>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setDetailOpen(false)}
-              >
-                Cerrar
-              </button>
-            </div>
-            <div className="modal-body modal-inspector-host">
-              <PartInspector
-                part={selectedPart}
-                currency={currency}
-                onPhotoUpdated={onMaterialUpdated}
-              />
-            </div>
-          </div>
-        </div>
+        <EditMaterialModal
+          key={selectedPart.material_id}
+          material={selectedPart}
+          warehouses={warehouses}
+          categories={categories}
+          onClose={() => setDetailOpen(false)}
+          onSaved={(updated) => onMaterialUpdated(`Producto ${updated.material_id} actualizado.`)}
+          onDeleted={(sku) => onMaterialDeleted(sku)}
+        />
       )}
     </main>
   );

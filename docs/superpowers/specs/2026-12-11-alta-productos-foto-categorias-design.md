@@ -16,3 +16,8 @@
    - Parámetro `category` en `GET /api/dashboard` y selector `Todas las categorías` en `AdminMaterialsView.tsx`.
 4. **Base oficial en Vercel:**
    - Corregir `.vercelignore` (`/Hackathon_Datos_Reto_de_Bodegas.xlsx` en lugar de `Hackathon_Datos_Reto_de_Bodegas.xlsx`) para que `data/Hackathon_Datos_Reto_de_Bodegas.xlsx` (100 SKUs) se incluya en Vercel.
+
+## Edición, Eliminación y Claridad en Tabla (Actualización)
+- `PUT /api/materials/{sku}` y `DELETE /api/materials/{sku}` en `backend/app/main.py` + `db.py` (`update_material_in_db`, `delete_material_in_db`).
+- `frontend/src/components/EditMaterialModal.tsx`: modal limpio de edición (todos los campos + foto por archivo o cámara) y eliminación con confirmación inline al hacer clic en cualquier fila de `AdminMaterialsView.tsx` (reemplaza la vista técnica de `PartInspector`).
+- Columna de la tabla renombrada a **Stock / Mínimo** para lectura inmediata.

@@ -585,8 +585,12 @@ export function App() {
                 onSelectSku={setSelectedSku}
                 onAckAlert={(id) => void handleAckAlert(id)}
                 onOpenCreateModal={() => setShowCreateModal(true)}
-                onMaterialUpdated={() => {
-                  notify("Foto del producto actualizada.");
+                onMaterialUpdated={(msg) => {
+                  notify(msg || "Producto actualizado.");
+                  void refreshDashboard();
+                }}
+                onMaterialDeleted={(sku) => {
+                  notify(`Producto ${sku} eliminado del inventario.`);
                   void refreshDashboard();
                 }}
               />

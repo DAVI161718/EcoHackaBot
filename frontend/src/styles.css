@@ -3821,3 +3821,38 @@ h3 {
     grid-template-columns: 1fr;
   }
 }
+
+.btn-danger-outline,
+.btn-danger-solid {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn-danger-outline {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border: 1px solid var(--danger-border);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  border-color: var(--danger-ink);
+}
+
+.btn-danger-solid {
+  background: #b42318;
+  color: #ffffff;
+  border: 1px solid #b42318;
+}
+
+.btn-danger-solid:hover:not(:disabled) {
+  background: #912018;
+}

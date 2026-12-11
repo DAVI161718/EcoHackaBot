@@ -138,6 +138,31 @@ export function createMaterial(
   });
 }
 
+export function updateMaterial(
+  sku: string,
+  payload: Omit<MaterialCreatePayload, "material_id">
+): Promise<MaterialCreateResponse> {
+  return requestJson<MaterialCreateResponse>(
+    `/api/materials/${encodeURIComponent(sku)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function deleteMaterial(
+  sku: string
+): Promise<{ ok: boolean; deleted_sku: string }> {
+  return requestJson<{ ok: boolean; deleted_sku: string }>(
+    `/api/materials/${encodeURIComponent(sku)}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
 export function updateMaterialPhoto(
   sku: string,
   imageData: string

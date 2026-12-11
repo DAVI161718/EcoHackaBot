@@ -546,6 +546,94 @@ def _class_to_default_criticidad(eco_class: str) -> str:
     return "Esencial"
 
 
+def _build_material_fields(
+    sku: str,
+    payload: dict[str, Any],
+    existing: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    nombre = str(payload.get("nombre") or "").strip()
+    if len(nombre) < 2:
+        raise ValueError("El nombre del producto es obligatorio.")
+
+    categoria = str(payload.get("categoria") or "").strip() or "Mecánico"
+    unidad = str(payload.get("unidad_medida") or "").strip().upper() or "UND"
+    bodega = str(payload.get("bodega") or "").strip() or "Bodega Principal"
+    raw_loc = str(payload.get("ubicacion") or "")
+    ubicacion, aisle, row_num, shelf_num = parse_location_components(raw_loc, categoria, sku)
+    eco_class = str(payload.get("ecopetrol_class") or (existing.get("ecopetrol_class") if existing else "A") or "A").strip().upper()
+    tipo_codigo = str(payload.get("tipo_codigo") or (existing.get("tipo_codigo") if existing else "Nuevo") or "Nuevo").strip().capitalize()
+    if tipo_codigo not in ("Nuevo", "Existente"):
+        tipo_codigo = "Nuevo"
+    cantidad_instalada = max(0, int(payload.get("cantidad_instalada") or 0))
+    horizonte_anios = 2 if int(payload.get("horizonte_anios") or 1) >= 2 else 1
+    stock_actual = max(0, int(payload.get("stock_actual") or 0))
+    stock_transito = max(0, int(payload.get("stock_transito") or 0))
+    lead_time_dias = max(1, int(payload.get("lead_time_dias") or 30))
+    costo_unitario = max(0.0, float(payload.get("costo_unitario") or 0.0))
+    costo_parada_dia = max(0.0, float(payload.get("costo_parada_dia") or 0.0))
+    criticidad = str(payload.get("criticidad") or "").strip() or _class_to_default_criticidad(eco_class)
+    tag_equipo = str(payload.get("tag_equipo") or "").strip()
+    marca = str(payload.get("marca") or "").strip()
+    numero_parte = str(payload.get("numero_parte") or "").strip()
+    area_operativa = str(payload.get("area_operativa") or "").strip() or f"Bodega · {categoria}"
+
+    ref_pp: int | None = existing.get("ref_pp") if existing else None
+    ref_sm: int | None = existing.get("ref_sm") if existing else None
+    if eco_class in ("A", "B", "C") and cantidad_instalada > 0:
+        factor = 0.10 if tipo_codigo == "Nuevo" else 0.20
+        rca = max(0.1, float(cantidad_instalada) * factor)
+        ref_pp = max(1, int(math.ceil((float(lead_time_dias) * rca) / 360.0)))
+        ref_sm = max(ref_pp, int(math.ceil(rca * float(horizonte_anios))))
+    elif eco_class in ("D", "E"):
+        ref_pp = None
+        ref_sm = None
+
+    specs: list[dict[str, str]] = [
+        {"k": "Categoría", "v": categoria},
+        {"k": "Clase / Código", "v": f"Clase {eco_class or 'A'} ({tipo_codigo})"},
+    ]
+    if marca:
+        specs.append({"k": "Marca", "v": marca})
+    if numero_parte:
+        specs.append({"k": "N° Parte", "v": numero_parte})
+    if tag_equipo:
+        specs.append({"k": "Equipo", "v": tag_equipo})
+    elif cantidad_instalada > 0:
+        specs.append({"k": "Cant. instalada", "v": f"{cantidad_instalada} uds"})
+
+    return {
+        "material_id": sku,
+        "nombre": nombre,
+        "categoria": categoria,
+        "unidad_medida": unidad,
+        "bodega": bodega,
+        "ubicacion": ubicacion,
+        "aisle": aisle,
+        "row_num": row_num,
+        "shelf_num": shelf_num,
+        "area_operativa": area_operativa,
+        "tag_equipo": tag_equipo or area_operativa,
+        "planta_alterna_excedente": str(existing.get("planta_alterna_excedente", "")) if existing else "",
+        "ecopetrol_class": eco_class,
+        "tipo_codigo": tipo_codigo,
+        "cantidad_instalada": cantidad_instalada,
+        "horizonte_anios": horizonte_anios,
+        "ref_pp": ref_pp,
+        "ref_sm": ref_sm,
+        "planned_qty": int(existing.get("planned_qty", 0)) if existing else 0,
+        "next_plan_date": str(existing.get("next_plan_date", "")) if existing else "",
+        "plan_type": str(existing.get("plan_type", "")) if existing else "",
+        "shortage_months": int(existing.get("shortage_months", 0)) if existing else 0,
+        "specs": specs[:4],
+        "stock_actual": stock_actual,
+        "stock_transito": stock_transito,
+        "lead_time_dias": lead_time_dias,
+        "costo_unitario": costo_unitario,
+        "costo_parada_dia": costo_parada_dia,
+        "criticidad": criticidad,
+    }
+
+
 def create_material_in_db(
     conn: sqlite3.Connection, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -562,91 +650,12 @@ def create_material_in_db(
     if get_material(conn, sku) is not None:
         raise ValueError(f"Ya existe un producto con el código '{sku}'.")
 
-    nombre = str(payload.get("nombre") or "").strip()
-    if len(nombre) < 2:
-        raise ValueError("El nombre del producto es obligatorio.")
-
-    categoria = str(payload.get("categoria") or "").strip() or "Mecánico"
-    unidad = str(payload.get("unidad_medida") or "").strip().upper() or "UND"
-    bodega = str(payload.get("bodega") or "").strip() or "Bodega Principal"
-    ubicacion, aisle, row_num, shelf_num = parse_location_components(
-        str(payload.get("ubicacion") or ""), categoria, sku
-    )
-    eco_class = str(payload.get("ecopetrol_class") or "A").strip().upper()
-    tipo_codigo = str(payload.get("tipo_codigo") or "Nuevo").strip().capitalize()
-    if tipo_codigo not in ("Nuevo", "Existente"):
-        tipo_codigo = "Nuevo"
-    cantidad_instalada = max(0, int(payload.get("cantidad_instalada") or 0))
-    horizonte_anios = 2 if int(payload.get("horizonte_anios") or 1) >= 2 else 1
-    stock_actual = max(0, int(payload.get("stock_actual") or 0))
-    stock_transito = max(0, int(payload.get("stock_transito") or 0))
-    lead_time_dias = max(1, int(payload.get("lead_time_dias") or 30))
-    costo_unitario = max(0.0, float(payload.get("costo_unitario") or 0.0))
-    costo_parada_dia = max(0.0, float(payload.get("costo_parada_dia") or 0.0))
-    criticidad = str(payload.get("criticidad") or "").strip() or _class_to_default_criticidad(eco_class)
-    tag_equipo = str(payload.get("tag_equipo") or "").strip()
-    marca = str(payload.get("marca") or "").strip()
-    numero_parte = str(payload.get("numero_parte") or "").strip()
-    area_operativa = str(payload.get("area_operativa") or "").strip() or f"Bodega · {categoria}"
     image_data = _validate_image_data(str(payload.get("image_data") or ""))
-
-    # Reglas oficiales del Instructivo (Código Nuevo A/B/C: RCA = 10% × cantidad_instalada)
-    ref_pp: int | None = None
-    ref_sm: int | None = None
-    if eco_class in ("A", "B", "C") and cantidad_instalada > 0:
-        factor = 0.10 if tipo_codigo == "Nuevo" else 0.20
-        rca = max(0.1, float(cantidad_instalada) * factor)
-        ref_pp = max(1, int(math.ceil((float(lead_time_dias) * rca) / 360.0)))
-        ref_sm = max(ref_pp, int(math.ceil(rca * float(horizonte_anios))))
-
-    specs: list[dict[str, str]] = [
-        {"k": "Categoría", "v": categoria},
-        {"k": "Clase / Código", "v": f"Clase {eco_class or 'A'} ({tipo_codigo})"},
-    ]
-    if marca:
-        specs.append({"k": "Marca", "v": marca})
-    if numero_parte:
-        specs.append({"k": "N° Parte", "v": numero_parte})
-    if tag_equipo:
-        specs.append({"k": "Equipo", "v": tag_equipo})
-    elif cantidad_instalada > 0:
-        specs.append({"k": "Cant. instalada", "v": f"{cantidad_instalada} uds"})
-
-    mat_dict: dict[str, Any] = {
-        "material_id": sku,
-        "nombre": nombre,
-        "categoria": categoria,
-        "unidad_medida": unidad,
-        "bodega": bodega,
-        "ubicacion": ubicacion,
-        "aisle": aisle,
-        "row_num": row_num,
-        "shelf_num": shelf_num,
-        "area_operativa": area_operativa,
-        "tag_equipo": tag_equipo or area_operativa,
-        "planta_alterna_excedente": "",
-        "ecopetrol_class": eco_class,
-        "tipo_codigo": tipo_codigo,
-        "cantidad_instalada": cantidad_instalada,
-        "horizonte_anios": horizonte_anios,
-        "ref_pp": ref_pp,
-        "ref_sm": ref_sm,
-        "planned_qty": 0,
-        "next_plan_date": "",
-        "plan_type": "",
-        "shortage_months": 0,
-        "specs": specs[:4],
-        "stock_actual": stock_actual,
-        "stock_transito": stock_transito,
-        "lead_time_dias": lead_time_dias,
-        "costo_unitario": costo_unitario,
-        "costo_parada_dia": costo_parada_dia,
-        "criticidad": criticidad,
-    }
+    mat_dict = _build_material_fields(sku, payload, existing=None)
 
     series = [0.0] * 12
     fc = run_forecast_and_backtest(series, horizon=6)
-    abc_cls = "A" if costo_unitario >= 15_000_000 else ("B" if costo_unitario >= 3_000_000 else "C")
+    abc_cls = "A" if mat_dict["costo_unitario"] >= 15_000_000 else ("B" if mat_dict["costo_unitario"] >= 3_000_000 else "C")
     opt = optimize_material(mat_dict, fc, abc_class=abc_cls, currency=currency)
 
     with conn:
@@ -667,6 +676,131 @@ def create_material_in_db(
     created = get_material(conn, sku)
     assert created is not None
     return created
+
+
+def update_material_in_db(
+    conn: sqlite3.Connection, material_id: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Actualiza la información y foto de un producto y recalcula su optimización."""
+    existing = get_material(conn, material_id)
+    if not existing:
+        raise LookupError(f"Material '{material_id}' no encontrado.")
+
+    ds = get_active_dataset(conn)
+    currency = ds.get("currency", "COP") if ds else "COP"
+    mat_dict = _build_material_fields(existing["material_id"], payload, existing=existing)
+
+    raw_image = payload.get("image_data")
+    if raw_image is None:
+        image_data = str(existing.get("image_data") or "")
+    else:
+        image_data = _validate_image_data(str(raw_image))
+
+    fc = forecast_result_from_material(existing)
+    opt = optimize_material(
+        mat_dict,
+        fc,
+        abc_class=str(existing.get("abc_class") or "B"),
+        currency=currency,
+    )
+
+    with conn:
+        conn.execute(
+            """
+            UPDATE materials SET
+                nombre = ?, categoria = ?, unidad_medida = ?, bodega = ?, ubicacion = ?,
+                aisle = ?, row_num = ?, shelf_num = ?, area_operativa = ?, tag_equipo = ?,
+                ecopetrol_class = ?, tipo_codigo = ?, cantidad_instalada = ?, horizonte_anios = ?,
+                ref_pp = ?, ref_sm = ?, specs_json = ?,
+                stock_actual = ?, stock_transito = ?, net_position = ?,
+                lead_time_dias = ?, costo_unitario = ?, costo_parada_dia = ?, criticidad_raw = ?,
+                ved_class = ?, abc_class = ?, xyz_class = ?, matrix_label = ?, service_level = ?,
+                safety_stock = ?, safety_stock_method = ?, rop = ?, eoq = ?, max_optimal_stock = ?,
+                days_of_coverage = ?, days_since_last_consumption = ?, status = ?, status_label = ?,
+                order_qty = ?, order_deadline_days = ?, deadline_label = ?, excess_units = ?,
+                immobilized_capital = ?, annual_holding_cost_saved = ?, estimated_order_cost = ?,
+                expected_downtime_risk_avoided = ?, risk_per_dollar_ratio = ?, risk_index = ?, reason = ?,
+                static_erp_rop = ?, static_erp_order_qty = ?, static_erp_vulnerability = ?, static_erp_note = ?,
+                explanation_json = ?, image_data = ?
+            WHERE material_id = ?
+            """,
+            (
+                mat_dict["nombre"],
+                mat_dict["categoria"],
+                mat_dict["unidad_medida"],
+                mat_dict["bodega"],
+                mat_dict["ubicacion"],
+                mat_dict["aisle"],
+                int(mat_dict["row_num"]),
+                int(mat_dict["shelf_num"]),
+                mat_dict["area_operativa"],
+                mat_dict["tag_equipo"],
+                mat_dict["ecopetrol_class"],
+                mat_dict["tipo_codigo"],
+                int(mat_dict["cantidad_instalada"]),
+                int(mat_dict["horizonte_anios"]),
+                mat_dict["ref_pp"],
+                mat_dict["ref_sm"],
+                json.dumps(mat_dict["specs"], ensure_ascii=False),
+                int(mat_dict["stock_actual"]),
+                int(mat_dict["stock_transito"]),
+                opt.net_position,
+                int(mat_dict["lead_time_dias"]),
+                float(mat_dict["costo_unitario"]),
+                float(mat_dict["costo_parada_dia"]),
+                mat_dict["criticidad"],
+                opt.ved_class,
+                opt.abc_class,
+                opt.xyz_class,
+                opt.matrix_label,
+                opt.service_level,
+                opt.safety_stock,
+                opt.safety_stock_method,
+                opt.rop,
+                opt.eoq,
+                opt.max_optimal_stock,
+                opt.days_of_coverage,
+                opt.days_since_last_consumption,
+                opt.status,
+                opt.status_label,
+                opt.order_qty,
+                opt.order_deadline_days,
+                opt.deadline_label,
+                opt.excess_units,
+                opt.immobilized_capital,
+                opt.annual_holding_cost_saved,
+                opt.estimated_order_cost,
+                opt.expected_downtime_risk_avoided,
+                opt.risk_per_dollar_ratio,
+                opt.risk_index,
+                opt.reason,
+                opt.static_erp_rop,
+                opt.static_erp_order_qty,
+                opt.static_erp_vulnerability,
+                opt.static_erp_note,
+                json.dumps(opt.explanation, ensure_ascii=False),
+                image_data,
+                existing["material_id"],
+            ),
+        )
+
+    updated = get_material(conn, existing["material_id"])
+    assert updated is not None
+    return updated
+
+
+def delete_material_in_db(conn: sqlite3.Connection, material_id: str) -> str:
+    """Elimina un producto y sus alertas/movimientos asociados."""
+    existing = get_material(conn, material_id)
+    if not existing:
+        raise LookupError(f"Material '{material_id}' no encontrado.")
+    sku = existing["material_id"]
+    with conn:
+        conn.execute("DELETE FROM alerts WHERE material_id = ?", (sku,))
+        conn.execute("DELETE FROM movements WHERE material_id = ?", (sku,))
+        conn.execute("DELETE FROM materials WHERE material_id = ?", (sku,))
+        conn.execute("UPDATE datasets SET total_skus = (SELECT COUNT(*) FROM materials)")
+    return sku
 
 
 def update_material_photo_in_db(

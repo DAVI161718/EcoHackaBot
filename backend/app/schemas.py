@@ -231,6 +231,29 @@ class MaterialCreateResponse(BaseModel):
     categories: list[str]
 
 
+class MaterialUpdateRequest(BaseModel):
+    nombre: str = Field(min_length=2, max_length=160)
+    categoria: str = "Mecánico"
+    unidad_medida: str = "UND"
+    bodega: str = "Bodega Principal"
+    ubicacion: str = ""
+    area_operativa: str = ""
+    tag_equipo: str = ""
+    marca: str = ""
+    numero_parte: str = ""
+    ecopetrol_class: Literal["A", "B", "C", "D", "E", ""] = "A"
+    tipo_codigo: Literal["Nuevo", "Existente"] = "Nuevo"
+    cantidad_instalada: int = Field(default=10, ge=0, le=100000)
+    horizonte_anios: int = Field(default=1, ge=1, le=2)
+    stock_actual: int = Field(default=0, ge=0, le=1000000)
+    stock_transito: int = Field(default=0, ge=0, le=1000000)
+    lead_time_dias: int = Field(default=30, ge=1, le=365)
+    costo_unitario: float = Field(default=1000000.0, ge=0.0)
+    costo_parada_dia: float = Field(default=0.0, ge=0.0)
+    criticidad: str = ""
+    image_data: str | None = None
+
+
 class MaterialPhotoUpdateRequest(BaseModel):
     image_data: str = ""
 

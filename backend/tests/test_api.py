@@ -534,3 +534,36 @@ def test_create_material_with_photo_for_admin_and_warehouse_and_category_filter(
     items = dash_cat.json()["materials"]
     assert len(items) == 1
     assert items[0]["material_id"] == "MAT-TEST-001"
+
+    # Editar producto existente (PUT /api/materials/{sku})
+    upd = client.put(
+        "/api/materials/MAT-TEST-001",
+        headers=adm_h,
+        json={
+            "nombre": "Válvula de Alivio Seguridad 4in",
+            "categoria": "Válvulas Especiales",
+            "unidad_medida": "UND",
+            "bodega": "Bodega Central",
+            "ubicacion": "PAS-C · FIL-01 · EST-02",
+            "ecopetrol_class": "B",
+            "tipo_codigo": "Nuevo",
+            "cantidad_instalada": 40,
+            "stock_actual": 5,
+            "stock_transito": 2,
+            "lead_time_dias": 25,
+            "costo_unitario": 9000000,
+            "image_data": tiny_png_b64,
+        },
+    )
+    assert upd.status_code == 200
+    um = upd.json()["material"]
+    assert um["nombre"] == "Válvula de Alivio Seguridad 4in"
+    assert um["stock_actual"] == 5
+    assert um["stock_transito"] == 2
+    assert um["ubicacion"] == "PAS-C · FIL-01 · EST-02"
+
+    # Eliminar producto (DELETE /api/materials/{sku})
+    dlt = client.delete("/api/materials/MAT-TEST-001", headers=adm_h)
+    assert dlt.status_code == 200
+    assert dlt.json()["deleted_sku"] == "MAT-TEST-001"
+    assert client.get("/api/materials/MAT-TEST-001").status_code == 404
