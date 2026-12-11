@@ -1,25 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ackAlert,
-  exportPurchaseOrdersUrl,
   fetchCurrentUser,
   fetchDashboard,
-  fetchTelegramConfig,
   getAuthToken,
   logout,
   setAuthToken,
 } from "./api";
+import { AdminHomeView } from "./components/AdminHomeView";
 import { AdminMaterialsView } from "./components/AdminMaterialsView";
 import { AssistantOverstockView } from "./components/AssistantOverstockView";
-import { DatasetUploadModal } from "./components/DatasetUploadModal";
 import { LoginView } from "./components/LoginView";
 import { QrLabelsModal } from "./components/QrLabelsModal";
-import { TelegramConfigModal } from "./components/TelegramConfigModal";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { WarehouseView } from "./components/WarehouseView";
 import type { AlertRecord, ColorMode, DashboardResponse, LoginResponse, UserProfile } from "./types";
 
-type ViewId = "warehouse" | "assistant";
+type ViewId = "home" | "warehouse" | "assistant";
 
 export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -32,7 +29,7 @@ export function App() {
     }
   });
 
-  const [activeView, setActiveView] = useState<ViewId>("warehouse");
+  const [activeView, setActiveView] = useState<ViewId>("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [warehouse, setWarehouse] = useState<string>("ALL");
@@ -45,10 +42,7 @@ export function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [showUploadModal, setShowUploadModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
-  const [showTelegramModal, setShowTelegramModal] = useState(false);
-  const [telegramActive, setTelegramActive] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
@@ -68,7 +62,7 @@ export function App() {
     fetchCurrentUser()
       .then((profile) => {
         setUser(profile);
-        setActiveView("warehouse");
+        setActiveView(profile.role === "admin" ? "home" : "warehouse");
       })
       .catch(() => {
         setAuthToken(null);
@@ -134,11 +128,6 @@ export function App() {
     if (user) {
       setLoading(true);
       void refreshDashboard();
-      if (user.role === "admin") {
-        fetchTelegramConfig()
-          .then((cfg) => setTelegramActive(cfg.configured && cfg.enabled))
-          .catch(() => setTelegramActive(false));
-      }
     }
   }, [user, refreshDashboard]);
 
@@ -150,7 +139,7 @@ export function App() {
       theme: session.theme,
     };
     setUser(profile);
-    setActiveView("warehouse");
+    setActiveView(profile.role === "admin" ? "home" : "warehouse");
     setStatusFilter("all");
     notify(`Sesión iniciada como ${profile.display_name}`);
   };
@@ -225,6 +214,28 @@ export function App() {
         <div className="brand-lockup brand-lockup-hero">
           <button
             type="button"
+            className="rail-back-btn"
+            aria-label="Volver al Login"
+            title="Volver al Login"
+            onClick={() => void handleLogout()}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M19 12H5" />
+              <path d="m12 19-7-7 7-7" />
+            </svg>
+          </button>
+          <button
+            type="button"
             className="mobile-close-btn rail-close-floating"
             aria-label="Cerrar menú"
             onClick={() => setMobileMenuOpen(false)}
@@ -249,6 +260,33 @@ export function App() {
         </div>
 
         <nav className="rail-nav">
+          {isAdmin && (
+            <button
+              className={`rail-link ${activeView === "home" ? "is-active" : ""}`}
+              onClick={() => {
+                setActiveView("home");
+                setMobileMenuOpen(false);
+              }}
+              type="button"
+            >
+              <svg
+                className="nav-icon"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                <polyline points="9 22 9 12 15 12 15 22" />
+              </svg>
+              <span>Inicio</span>
+            </button>
+          )}
+
           <button
             className={`rail-link ${activeView === "warehouse" ? "is-active" : ""}`}
             onClick={() => {
@@ -324,114 +362,34 @@ export function App() {
             </svg>
             <span>{isAdmin ? "Asistente IA & Sobrestock" : "Asistente IA de Bodega"}</span>
           </button>
-
-          <div className="rail-divider" aria-hidden="true" />
-
-          {isAdmin ? (
-            <>
-              <button
-                className="rail-secondary-btn"
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setShowUploadModal(true);
-                }}
-              >
-                <span>Cargar Dataset Ecopetrol</span>
-              </button>
-
-              <a
-                className="rail-secondary-btn"
-                href={exportPurchaseOrdersUrl("xlsx", warehouse)}
-                download="ecopetrol_preordenes_sap.xlsx"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                <span>Exportar SAP (.xlsx)</span>
-              </a>
-
-              <a
-                className="rail-secondary-btn"
-                href={exportPurchaseOrdersUrl("csv", warehouse)}
-                download="ecopetrol_preordenes_sap.csv"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                <span>Exportar CSV SAP</span>
-              </a>
-
-              <button
-                className="rail-secondary-btn"
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setShowTelegramModal(true);
-                }}
-              >
-                <span>Alertas Telegram</span>
-                <span className="rail-badge" style={{ fontSize: 10 }}>
-                  {telegramActive ? "ON" : "OFF"}
-                </span>
-              </button>
-
-              <button
-                className="rail-secondary-btn"
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setShowQrModal(true);
-                }}
-              >
-                <span>Generar Etiquetas QR</span>
-              </button>
-            </>
-          ) : (
-            <button
-              className="rail-secondary-btn"
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setShowQrModal(true);
-              }}
-            >
-              <span>Generar Etiquetas QR Demo</span>
-            </button>
-          )}
         </nav>
-
-        <div className="rail-footer">
-          <div className="user-session-card">
-            <div className="user-session-top">
-              <span className="facility-label">Sesión activa ({user.username})</span>
-              <span className="user-role-pill">{isAdmin ? "Admin" : "Bodega"}</span>
-            </div>
-            <span className="user-name-line">{user.display_name}</span>
-            <button type="button" className="logout-btn" onClick={() => void handleLogout()}>
-              Volver al Login
-            </button>
-          </div>
-
-          <div className="facility-box">
-            <span className="facility-label">Dataset activo ({currency})</span>
-            <strong className="facility-name">
-              {dashboard?.dataset.name || "Cargando..."}
-            </strong>
-            <span className="facility-meta">
-              {kpis ? `${kpis.total_skus} SKUs · ${dashboard?.warehouses.length || 0} bodegas` : "Conectando"}
-            </span>
-          </div>
-          <div className="live-pill">
-            <span className="pulse-dot" aria-hidden="true" />
-            <span>
-              {dashboard?.dataset.source_type === "uploaded"
-                ? "Dataset Oficial Cargado"
-                : "Motor KRONOS MRO · SQLite"}
-            </span>
-          </div>
-        </div>
       </aside>
 
       <div className="workspace">
         <header className="topbar topbar-minimal">
           <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-back-btn"
+              aria-label="Volver al Login"
+              title="Volver al Login"
+              onClick={() => void handleLogout()}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M19 12H5" />
+                <path d="m12 19-7-7 7-7" />
+              </svg>
+            </button>
             <button
               className="mobile-menu-btn"
               type="button"
@@ -472,7 +430,7 @@ export function App() {
 
         {loading && !dashboard ? (
           <main className="view-container">
-            <p className="panel-meta">Iniciando motor KRONOS MRO (SBA, Binomial Negativa y ABC-XYZ×VED)...</p>
+            <p className="panel-meta">Cargando inventario...</p>
           </main>
         ) : error ? (
           <main className="view-container">
@@ -482,6 +440,28 @@ export function App() {
           </main>
         ) : dashboard && kpis ? (
           <>
+            {activeView === "home" && isAdmin && (
+              <AdminHomeView
+                user={user}
+                materials={materials}
+                warehouses={dashboard.warehouses}
+                kpis={kpis}
+                alerts={dashboard.alerts}
+                onOpenMaterials={(nextFilter) => {
+                  setStatusFilter(nextFilter || "all");
+                  setActiveView("warehouse");
+                }}
+                onOpenAssistant={() => setActiveView("assistant")}
+                onInspectSku={(sku) => {
+                  setSelectedSku(sku);
+                  setStatusFilter("all");
+                  setActiveView("warehouse");
+                  setInspectNonce((n) => n + 1);
+                }}
+                onAckAlert={(id) => void handleAckAlert(id)}
+              />
+            )}
+
             {activeView === "warehouse" && isAdmin && (
               <AdminMaterialsView
                 materials={materials}
@@ -525,6 +505,22 @@ export function App() {
         ) : null}
 
         <nav className="mobile-bottom-nav" aria-label="Navegación rápida móvil">
+          {isAdmin && (
+            <button
+              type="button"
+              className={`mobile-nav-btn ${activeView === "home" ? "is-active" : ""}`}
+              onClick={() => {
+                setActiveView("home");
+                setMobileMenuOpen(false);
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                <polyline points="9 22 9 12 15 12 15 22" />
+              </svg>
+              <span>Inicio</span>
+            </button>
+          )}
           <button
             type="button"
             className={`mobile-nav-btn ${activeView === "warehouse" ? "is-active" : ""}`}
@@ -570,20 +566,22 @@ export function App() {
             </svg>
             <span>Asistente</span>
           </button>
-          <button
-            type="button"
-            className="mobile-nav-btn"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setShowQrModal(true);
-            }}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="4" y="4" width="16" height="16" rx="2" />
-              <path d="M9 9h6v6H9z" />
-            </svg>
-            <span>Etiquetas</span>
-          </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              className="mobile-nav-btn"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setShowQrModal(true);
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <path d="M9 9h6v6H9z" />
+              </svg>
+              <span>Etiquetas</span>
+            </button>
+          )}
           <button
             type="button"
             className={`mobile-nav-btn ${mobileMenuOpen ? "is-active" : ""}`}
@@ -597,31 +595,10 @@ export function App() {
         </nav>
       </div>
 
-      {showUploadModal && isAdmin && (
-        <DatasetUploadModal
-          onClose={() => setShowUploadModal(false)}
-          onDatasetUpdated={(_ds, msg) => {
-            notify(msg);
-            void refreshDashboard();
-          }}
-        />
-      )}
-
       {showQrModal && (
         <QrLabelsModal
           materials={materials}
           onClose={() => setShowQrModal(false)}
-        />
-      )}
-
-      {showTelegramModal && isAdmin && (
-        <TelegramConfigModal
-          warehouse={warehouse}
-          onClose={() => setShowTelegramModal(false)}
-          onUpdated={(active, msg) => {
-            setTelegramActive(active);
-            notify(msg);
-          }}
         />
       )}
 
