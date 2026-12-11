@@ -123,7 +123,7 @@ export function AssistantOverstockView({
   };
 
   return (
-    <main className="view-container">
+    <main className="view-container assistant-view">
       <div className="page-head">
         <div>
           <h1>Asistente IA</h1>
@@ -192,8 +192,7 @@ export function AssistantOverstockView({
               <button
                 key={q}
                 type="button"
-                className="quick-btn"
-                style={{ fontSize: 11.5, padding: "5px 9px" }}
+                className="quick-btn assistant-prompt-chip"
                 onClick={() => void sendQuestion(q)}
               >
                 {q}

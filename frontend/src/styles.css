@@ -1149,7 +1149,7 @@ h3 {
 
 /* Data Table */
 .table-scroll {
-  max-height: clamp(320px, 48vh, 460px);
+  max-height: clamp(420px, calc(100vh - 270px), 720px);
   overflow-y: auto;
   overflow-x: auto;
   scrollbar-width: thin;
@@ -1872,13 +1872,67 @@ h3 {
 }
 
 /* VIEW 3: AI ASSISTANT */
+.workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100vh;
+}
+
+.assistant-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
 .assistant-single {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: 100%;
 }
 
+.assistant-single .chat-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: clamp(460px, calc(100vh - 200px), 780px);
+}
+
 .assistant-single .chat-thread {
-  max-height: clamp(360px, 56vh, 540px);
+  flex: 1;
+  min-height: 280px;
+  max-height: none;
+  padding: 22px 24px;
+  gap: 16px;
+}
+
+.assistant-prompt-chip {
+  font-size: 12.5px;
+  padding: 7px 13px;
+  border-radius: 999px;
+}
+
+.assistant-single .quick-prompts-bar {
+  padding: 12px 24px 8px;
+  gap: 8px;
+}
+
+.assistant-single .chat-input-bar {
+  padding: 14px 24px 18px;
+  gap: 12px;
+}
+
+.assistant-single .chat-input-bar input {
+  height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.assistant-single .chat-input-bar .btn-primary {
+  height: 44px;
+  padding: 0 20px;
 }
 
 .assistant-grid {
@@ -5595,10 +5649,10 @@ h3 {
 /* Configuración limpia */
 .settings-single-col {
   width: 100%;
-  max-width: 960px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .settings-form-body {
@@ -5882,6 +5936,27 @@ h3 {
 }
 
 @media (max-width: 640px) {
+  .assistant-single .chat-panel {
+    min-height: calc(100dvh - 210px);
+  }
+
+  .assistant-single .chat-thread {
+    padding: 14px;
+    min-height: 220px;
+  }
+
+  .assistant-single .quick-prompts-bar {
+    padding: 10px 14px 4px;
+  }
+
+  .assistant-single .chat-input-bar {
+    padding: 12px 14px;
+  }
+
+  .assistant-single .chat-input-bar input {
+    font-size: 16px;
+  }
+
   .mobile-filter-toggle {
     display: inline-flex;
     flex-shrink: 0;
