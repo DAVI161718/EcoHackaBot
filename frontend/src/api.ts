@@ -3,6 +3,10 @@ import type {
   DashboardResponse,
   DatasetInfo,
   DatasetInspectResponse,
+  FontumiActionResponse,
+  FontumiAssistantItem,
+  FontumiCallRecord,
+  FontumiConfig,
   LoginResponse,
   MaterialCreatePayload,
   MaterialCreateResponse,
@@ -297,6 +301,49 @@ export function sendTelegramLowStockAlert(payload: {
   warehouse?: string;
 }): Promise<TelegramActionResponse> {
   return requestJson<TelegramActionResponse>("/api/telegram/notify-low-stock", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchFontumiConfig(): Promise<FontumiConfig> {
+  return requestJson<FontumiConfig>("/api/fontumi/config");
+}
+
+export function saveFontumiConfig(payload: {
+  access_token?: string;
+  refresh_token?: string;
+  client_id?: string;
+  assistant_id?: number;
+  assistant_name?: string;
+  target_phone?: string;
+  enabled: boolean;
+  auto_call_on_critical: boolean;
+  import_local_oauth?: boolean;
+}): Promise<FontumiConfig> {
+  return requestJson<FontumiConfig>("/api/fontumi/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchFontumiAssistants(): Promise<FontumiAssistantItem[]> {
+  return requestJson<FontumiAssistantItem[]>("/api/fontumi/assistants");
+}
+
+export function fetchFontumiCalls(limit = 8): Promise<FontumiCallRecord[]> {
+  return requestJson<FontumiCallRecord[]>(`/api/fontumi/calls?limit=${limit}`);
+}
+
+export function triggerFontumiCall(payload: {
+  material_id?: string;
+  warehouse?: string;
+  phone_number?: string;
+  assistant_id?: number;
+}): Promise<FontumiActionResponse> {
+  return requestJson<FontumiActionResponse>("/api/fontumi/call", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

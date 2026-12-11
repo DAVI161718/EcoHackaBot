@@ -255,6 +255,49 @@ export interface MovementCreateResponse {
   kpis: DashboardKPIs;
   telegram_notified?: boolean;
   telegram_detail?: string;
+  fontumi_called?: boolean;
+  fontumi_detail?: string;
+}
+
+export interface FontumiConfig {
+  configured: boolean;
+  token_ready: boolean;
+  local_oauth_available: boolean;
+  mcp_url: string;
+  assistant_id: number;
+  assistant_name: string;
+  target_phone: string;
+  enabled: boolean;
+  auto_call_on_critical: boolean;
+  masked_token: string;
+  source: string;
+}
+
+export interface FontumiAssistantItem {
+  id: number;
+  name: string;
+  type: string;
+  mode: string;
+  phone_number_id: number | null;
+}
+
+export interface FontumiCallRecord {
+  id: number;
+  status: string;
+  phone_number: string;
+  assistant_id: number | null;
+  duration: number | null;
+  created_at: string;
+  summary: string;
+}
+
+export interface FontumiActionResponse {
+  ok: boolean;
+  detail: string;
+  call_id: number | null;
+  assistant_id: number | null;
+  phone_number: string;
+  variables?: Record<string, string>;
 }
 
 export interface TelegramConfig {

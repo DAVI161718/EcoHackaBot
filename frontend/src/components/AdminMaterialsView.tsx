@@ -23,6 +23,7 @@ interface AdminMaterialsViewProps {
   onSelectSku: (sku: string) => void;
   onAckAlert: (alertId: number) => void;
   onOpenCreateModal: () => void;
+  onOpenFontumiModal: (sku?: string) => void;
   onMaterialUpdated: (msg?: string) => void;
   onMaterialDeleted: (sku: string) => void;
 }
@@ -47,6 +48,7 @@ export function AdminMaterialsView({
   onSelectSku,
   onAckAlert,
   onOpenCreateModal,
+  onOpenFontumiModal,
   onMaterialUpdated,
   onMaterialDeleted,
 }: AdminMaterialsViewProps) {
@@ -70,9 +72,18 @@ export function AdminMaterialsView({
             Mostrando {materials.length} de {totalCount} repuestos registrados. Haz clic en cualquier producto para editar o eliminar.
           </p>
         </div>
-        <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
-          + Nuevo producto
-        </button>
+        <div className="page-head-actions">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => onOpenFontumiModal(selectedPart?.material_id)}
+          >
+            Llamada Voz (Fontumi)
+          </button>
+          <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
+            + Nuevo producto
+          </button>
+        </div>
       </div>
 
       {alerts.length > 0 && (

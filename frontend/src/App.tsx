@@ -11,6 +11,7 @@ import { AdminHomeView } from "./components/AdminHomeView";
 import { AdminMaterialsView } from "./components/AdminMaterialsView";
 import { AssistantOverstockView } from "./components/AssistantOverstockView";
 import { CreateMaterialModal } from "./components/CreateMaterialModal";
+import { FontumiCallModal } from "./components/FontumiCallModal";
 import { LoginView } from "./components/LoginView";
 import { QrLabelsModal } from "./components/QrLabelsModal";
 import { ThemeToggle } from "./components/ThemeToggle";
@@ -53,6 +54,8 @@ export function App() {
 
   const [showQrModal, setShowQrModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [fontumiModalSku, setFontumiModalSku] = useState<string | null>(null);
+  const [showFontumiModal, setShowFontumiModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
@@ -554,6 +557,10 @@ export function App() {
                   setActiveView("warehouse");
                 }}
                 onOpenAssistant={() => setActiveView("assistant")}
+                onOpenFontumiModal={(sku) => {
+                  setFontumiModalSku(sku || null);
+                  setShowFontumiModal(true);
+                }}
                 onInspectSku={(sku) => {
                   setSelectedSku(sku);
                   setStatusFilter("all");
@@ -585,6 +592,10 @@ export function App() {
                 onSelectSku={setSelectedSku}
                 onAckAlert={(id) => void handleAckAlert(id)}
                 onOpenCreateModal={() => setShowCreateModal(true)}
+                onOpenFontumiModal={(sku) => {
+                  setFontumiModalSku(sku || null);
+                  setShowFontumiModal(true);
+                }}
                 onMaterialUpdated={(msg) => {
                   notify(msg || "Producto actualizado.");
                   void refreshDashboard();
@@ -736,6 +747,16 @@ export function App() {
           materials={materials}
           initialSelectedSku={selectedSku}
           onClose={() => setShowQrModal(false)}
+        />
+      )}
+
+      {showFontumiModal && (
+        <FontumiCallModal
+          materials={materials}
+          warehouse={warehouse}
+          initialMaterialId={fontumiModalSku || undefined}
+          onClose={() => setShowFontumiModal(false)}
+          onNotified={(msg) => notify(msg)}
         />
       )}
 

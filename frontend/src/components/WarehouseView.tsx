@@ -202,9 +202,10 @@ export function WarehouseView({
       setQrScanNotice(null);
       const actionVerb = mode === "out" ? "Salida registrada" : "Entrada registrada";
       const tgNote = res.telegram_notified ? " · Advertencia enviada a Telegram" : "";
+      const fmNote = res.fontumi_called ? " · Llamada Fontumi iniciada" : "";
       onMovementCommitted(
         res.alert_created,
-        `${actionVerb}: ${res.movement.quantity} ${part.unidad_medida} de ${part.material_id}. Stock actual: ${res.updated_material.stock_actual} ${part.unidad_medida}.${tgNote}`
+        `${actionVerb}: ${res.movement.quantity} ${part.unidad_medida} de ${part.material_id}. Stock actual: ${res.updated_material.stock_actual} ${part.unidad_medida}.${tgNote}${fmNote}`
       );
     } catch (err) {
       onMovementCommitted(

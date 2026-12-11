@@ -36,6 +36,10 @@ Sistema full-stack responsive (**FastAPI + SQLite + React 19 / TypeScript / Vite
    - `PlannerView.tsx`, `PartInspector.tsx`, `BenchmarkView.tsx`, `AssistantOverstockView.tsx`, `WarehouseView.tsx`, `WhatIfPortfolioBar.tsx`, `SyntetosBoylanChart.tsx`, `DatasetUploadModal.tsx`, `QrLabelsModal.tsx`, `TelegramConfigModal.tsx`.
    - Scroll interno dedicado en todas las tablas y tarjetas largas (`styles.css`), selector de clase oficial (`B / A / C / D / E`), botón **Cargar Base Oficial (100 SKUs · A/B/C/D/E)** y botón **Volver al Login**.
    - **Adaptación móvil completa (`<= 820px`, `<= 768px`, `<= 640px`, `<= 420px`):** barra inferior fija móvil (`.mobile-bottom-nav`), drawer lateral con backdrop y cierre (`App.tsx`), tabla responsiva transformada en tarjetas sin scroll horizontal con botón **Ver detalle ↓** (`PlannerView.tsx`), simulador What-If colapsable en móvil (`WhatIfPortfolioBar.tsx`), grid KPI `2×2`, Bodega QR nativa sin marco falso en pantallas pequeñas, inputs `16px` anti-zoom iOS y modales tipo *bottom-sheet* (`index.html`, `styles.css`).
+   - **Bodega unificada, Etiquetas QR específicas y Llamadas de Voz Fontumi MCP:**
+     - `WarehouseView.tsx`: panel único simplificado (sin marco de teléfono simulado) con búsqueda directa en base de datos, cámara QR bajo demanda y campo numérico editable para entradas/salidas.
+     - `QrLabelsModal.tsx`: selección granular de etiquetas QR por buscador, categoría, bodega y casillas individuales (además de vista previa filtrada para `@media print`).
+     - `services/fontumi.py`, `FontumiCallModal.tsx`, `/api/fontumi/*` y `/api/kronos-mcp`: integración bidireccional MCP con `https://agents.fontumi.ai/mcp` (`Kronos assistant` `#24573`, llamadas `make-call` con variables de stock crítico, auto-llamada opcional al bajar a crítico en `POST /api/movements`, refresco OAuth desde `~/.mcp-auth` o token/env) más servidor MCP entrante JSON-RPC 2.0 (`get-critical-materials`, `get-material-detail`, `acknowledge-alert`) y registro global `fontumi` en `~/.gemini/config/mcp_config.json` vía `mcp-remote`.
 
 ## Despliegue en Producción (Vercel) y Repositorio GitHub
 - **URL Pública:** `https://repuestos-a-tiempo.vercel.app`
@@ -45,5 +49,5 @@ Sistema full-stack responsive (**FastAPI + SQLite + React 19 / TypeScript / Vite
 ## Cómo Arrancar y Verificar
 - Arranque unificado local (API + UI en `http://127.0.0.1:8000`): `npm start` (o `npm.cmd start` en PowerShell, o `.\start.ps1`)
 - Arranque accesible en red local (LAN): `npm run start:lan`
-- Pruebas backend (23 pruebas): `npm test` (o `.venv\Scripts\pytest.exe backend\tests -c backend\pytest.ini -v`)
+- Pruebas backend (25 pruebas): `npm test` (o `.venv\Scripts\pytest.exe backend\tests -c backend\pytest.ini -v`)
 - Typecheck y build frontend: `cd frontend; npx.cmd tsc --noEmit; npm.cmd run build`

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -36,6 +36,12 @@ from app.schemas import (
     AssistantQueryResponse,
     DashboardResponse,
     DatasetInspectResponse,
+    FontumiActionResponse,
+    FontumiAssistantItem,
+    FontumiCallRecord,
+    FontumiCallRequest,
+    FontumiConfigResponse,
+    FontumiConfigUpdateRequest,
     LoginRequest,
     LoginResponse,
     MaterialCreateRequest,
@@ -67,6 +73,15 @@ from app.services.auth import (
 )
 from app.services.data_loader import inspect_uploaded_files, parse_and_build_dataset
 from app.services.exporter import export_purchase_orders_csv, export_purchase_orders_xlsx
+from app.services.fontumi import (
+    fetch_fontumi_assistants,
+    fetch_fontumi_calls,
+    get_fontumi_settings,
+    handle_kronos_mcp_request,
+    notify_critical_call_fontumi,
+    save_fontumi_settings,
+    trigger_fontumi_call,
+)
 from app.services.optimizer import (
     apply_knapsack_budget,
     evaluate_movement_impact,
@@ -473,10 +488,18 @@ def create_movement(payload: MovementCreateRequest) -> MovementCreateResponse:
         all_mats = list_materials(conn, warehouse=updated_mat["bodega"])
         kpis = compute_kpis(all_mats, currency=currency)
         tg_res = {"sent": False, "detail": ""}
+        fm_res = {"called": False, "detail": ""}
         if payload.movement_type == "out" and (
             alert is not None or updated_mat.get("status") in ("critical", "warning")
         ):
             tg_res = notify_low_stock_telegram(
+                conn,
+                updated_mat,
+                alert=alert,
+                movement=mov,
+                currency=currency,
+            )
+            fm_res = notify_critical_call_fontumi(
                 conn,
                 updated_mat,
                 alert=alert,
@@ -490,6 +513,8 @@ def create_movement(payload: MovementCreateRequest) -> MovementCreateResponse:
             kpis=kpis,
             telegram_notified=bool(tg_res.get("sent")),
             telegram_detail=str(tg_res.get("detail") or ""),
+            fontumi_called=bool(fm_res.get("called")),
+            fontumi_detail=str(fm_res.get("detail") or ""),
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -789,6 +814,139 @@ def telegram_notify_low_stock(
                 chat_id=cfg["chat_id"],
             )
         return TelegramActionResponse(ok=False, detail=str(res.get("error") or "No se pudo enviar."))
+    finally:
+        conn.close()
+
+
+@app.get("/api/fontumi/config", response_model=FontumiConfigResponse)
+def fontumi_get_config() -> FontumiConfigResponse:
+    conn = get_connection()
+    try:
+        return FontumiConfigResponse(**get_fontumi_settings(conn, include_secret=False))
+    finally:
+        conn.close()
+
+
+@app.post("/api/fontumi/config", response_model=FontumiConfigResponse)
+def fontumi_update_config(
+    payload: FontumiConfigUpdateRequest,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> FontumiConfigResponse:
+    _guard_admin_if_token_present(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        updated = save_fontumi_settings(
+            conn,
+            access_token=payload.access_token,
+            refresh_token=payload.refresh_token,
+            client_id=payload.client_id,
+            assistant_id=payload.assistant_id,
+            assistant_name=payload.assistant_name,
+            target_phone=payload.target_phone,
+            enabled=payload.enabled,
+            auto_call_on_critical=payload.auto_call_on_critical,
+            import_local_oauth=payload.import_local_oauth,
+        )
+        return FontumiConfigResponse(**updated)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.get("/api/fontumi/assistants", response_model=list[FontumiAssistantItem])
+def fontumi_list_assistants(
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> list[FontumiAssistantItem]:
+    _guard_admin_if_token_present(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        items = fetch_fontumi_assistants(conn)
+        return [FontumiAssistantItem(**item) for item in items]
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.get("/api/fontumi/calls", response_model=list[FontumiCallRecord])
+def fontumi_list_calls(
+    limit: int = Query(default=10, ge=1, le=50),
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> list[FontumiCallRecord]:
+    _guard_admin_if_token_present(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        items = fetch_fontumi_calls(conn, per_page=limit)
+        return [FontumiCallRecord(**item) for item in items]
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.post("/api/fontumi/call", response_model=FontumiActionResponse)
+def fontumi_make_call(
+    payload: FontumiCallRequest,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> FontumiActionResponse:
+    _guard_admin_if_token_present(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        ds = get_active_dataset(conn)
+        currency = ds.get("currency", "COP") if ds else "COP"
+        mat = None
+        if payload.material_id:
+            mat = get_material(conn, payload.material_id)
+            if not mat:
+                raise HTTPException(status_code=404, detail="Material no encontrado.")
+        res = trigger_fontumi_call(
+            conn,
+            phone_number=payload.phone_number,
+            material=mat,
+            assistant_id=payload.assistant_id,
+            warehouse=payload.warehouse,
+            currency=currency,
+        )
+        return FontumiActionResponse(
+            ok=bool(res.get("ok")),
+            detail=str(res.get("detail") or ""),
+            call_id=res.get("call_id"),
+            assistant_id=res.get("assistant_id"),
+            phone_number=str(res.get("phone_number") or ""),
+            variables=dict(res.get("variables") or {}),
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/api/kronos-mcp")
+def kronos_mcp_info() -> dict:
+    return {
+        "name": "KRONOS MRO Ecopetrol MCP Server",
+        "transport": "streamable-http",
+        "endpoint": "/api/kronos-mcp",
+        "tools": ["get-critical-materials", "get-material-detail", "acknowledge-alert"],
+    }
+
+
+@app.post("/api/kronos-mcp")
+async def kronos_mcp_rpc(request: Request) -> Response:
+    try:
+        body = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Payload JSON-RPC inválido.") from exc
+    conn = get_connection()
+    try:
+        rpc_res = handle_kronos_mcp_request(conn, body)
+        return Response(
+            content=json.dumps(rpc_res, ensure_ascii=False),
+            media_type="application/json; charset=utf-8",
+        )
     finally:
         conn.close()
 

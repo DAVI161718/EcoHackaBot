@@ -567,3 +567,138 @@ def test_create_material_with_photo_for_admin_and_warehouse_and_category_filter(
     assert dlt.status_code == 200
     assert dlt.json()["deleted_sku"] == "MAT-TEST-001"
     assert client.get("/api/materials/MAT-TEST-001").status_code == 404
+
+
+def test_fontumi_mcp_calls_and_kronos_mcp_endpoint(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    import json as _json
+    from app.services import fontumi as fm_service
+
+    monkeypatch.setattr(fm_service, "_read_local_mcp_auth_tokens", lambda: {})
+    monkeypatch.delenv("FONTUMI_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("FONTUMI_API_TOKEN", raising=False)
+    monkeypatch.delenv("FONTUMI_PHONE_NUMBER", raising=False)
+
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    usr = client.post("/api/auth/login", json={"username": "usuario", "password": "12345678"})
+    adm_h = {"Authorization": f"Bearer {adm.json()['token']}"}
+    usr_h = {"Authorization": f"Bearer {usr.json()['token']}"}
+
+    # Rol bodeguero no puede modificar configuración corporativa ni lanzar llamadas administrativas
+    assert (
+        client.post(
+            "/api/fontumi/config",
+            headers=usr_h,
+            json={"target_phone": "+573001234567", "enabled": True, "auto_call_on_critical": False},
+        ).status_code
+        == 403
+    )
+
+    mcp_requests: list[dict] = []
+
+    class _FakeResp:
+        def __init__(self, body: dict):
+            self._raw = _json.dumps(body).encode("utf-8")
+
+        def read(self):
+            return self._raw
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=15.0):
+        body = _json.loads(req.data.decode("utf-8"))
+        mcp_requests.append(body)
+        tool = (body.get("params") or {}).get("name")
+        if tool == "make-call":
+            return _FakeResp(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                        "content": [{"type": "text", "text": _json.dumps({"id": 778899, "status": "initiated"})}],
+                        "isError": False,
+                    },
+                }
+            )
+        if tool == "list-assistants":
+            return _FakeResp(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": _json.dumps(
+                                    {"data": [{"id": 24573, "name": "Kronos assistant", "type": "outbound", "mode": "dualplex"}]}
+                                ),
+                            }
+                        ],
+                        "isError": False,
+                    },
+                }
+            )
+        return _FakeResp({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": "[]"}], "isError": False}})
+
+    monkeypatch.setattr(fm_service.urlrequest, "urlopen", _fake_urlopen)
+
+    saved = client.post(
+        "/api/fontumi/config",
+        headers=adm_h,
+        json={
+            "access_token": "tok_secret_fontumi_123456",
+            "assistant_id": 24573,
+            "assistant_name": "Kronos assistant",
+            "target_phone": "3005559876",
+            "enabled": True,
+            "auto_call_on_critical": True,
+        },
+    )
+    assert saved.status_code == 200
+    sj = saved.json()
+    assert sj["configured"] is True
+    assert sj["target_phone"] == "+573005559876"
+    assert "123456" not in sj["masked_token"]
+
+    assts = client.get("/api/fontumi/assistants", headers=adm_h)
+    assert assts.status_code == 200
+    assert assts.json()[0]["id"] == 24573
+
+    dash = client.get("/api/dashboard").json()
+    first_sku = dash["materials"][0]["material_id"]
+
+    call_res = client.post(
+        "/api/fontumi/call",
+        headers=adm_h,
+        json={"material_id": first_sku},
+    )
+    assert call_res.status_code == 200
+    cj = call_res.json()
+    assert cj["ok"] is True
+    assert cj["call_id"] == 778899
+    assert cj["phone_number"] == "+573005559876"
+    assert cj["variables"]["sku"] == first_sku
+    assert any((r.get("params") or {}).get("name") == "make-call" for r in mcp_requests)
+
+    # Servidor MCP entrante KRONOS para consultas desde Fontumi durante llamada
+    init_mcp = client.post("/api/kronos-mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+    assert init_mcp.status_code == 200
+    assert init_mcp.json()["result"]["serverInfo"]["name"] == "KRONOS MRO Ecopetrol"
+
+    tools_mcp = client.post("/api/kronos-mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    assert tools_mcp.status_code == 200
+    tool_names = [t["name"] for t in tools_mcp.json()["result"]["tools"]]
+    assert "get-critical-materials" in tool_names
+    assert "acknowledge-alert" in tool_names
+
+    crit_mcp = client.post(
+        "/api/kronos-mcp",
+        json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get-critical-materials", "arguments": {"limit": 3}}},
+    )
+    assert crit_mcp.status_code == 200
+    assert crit_mcp.json()["result"]["isError"] is False

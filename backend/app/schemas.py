@@ -296,6 +296,8 @@ class MovementCreateResponse(BaseModel):
     kpis: DashboardKPIs
     telegram_notified: bool = False
     telegram_detail: str = ""
+    fontumi_called: bool = False
+    fontumi_detail: str = ""
 
 
 class WhatIfRequest(BaseModel):
@@ -423,3 +425,63 @@ class DatasetInspectResponse(BaseModel):
     detected_mode: str
     detected_currency: str = "COP"
     warnings: list[str] = Field(default_factory=list)
+
+
+class FontumiConfigResponse(BaseModel):
+    configured: bool
+    token_ready: bool = False
+    local_oauth_available: bool = False
+    mcp_url: str = "https://agents.fontumi.ai/mcp"
+    assistant_id: int = 24573
+    assistant_name: str = "Kronos assistant"
+    target_phone: str = ""
+    enabled: bool = True
+    auto_call_on_critical: bool = False
+    masked_token: str = ""
+    source: str = "none"
+
+
+class FontumiConfigUpdateRequest(BaseModel):
+    access_token: str = ""
+    refresh_token: str = ""
+    client_id: str = ""
+    assistant_id: int | None = None
+    assistant_name: str = ""
+    target_phone: str = ""
+    enabled: bool = True
+    auto_call_on_critical: bool = False
+    import_local_oauth: bool = False
+
+
+class FontumiCallRequest(BaseModel):
+    material_id: str | None = None
+    warehouse: str = "ALL"
+    phone_number: str = ""
+    assistant_id: int | None = None
+
+
+class FontumiActionResponse(BaseModel):
+    ok: bool
+    detail: str
+    call_id: int | None = None
+    assistant_id: int | None = None
+    phone_number: str = ""
+    variables: dict[str, str] = Field(default_factory=dict)
+
+
+class FontumiAssistantItem(BaseModel):
+    id: int
+    name: str
+    type: str = "outbound"
+    mode: str = ""
+    phone_number_id: int | None = None
+
+
+class FontumiCallRecord(BaseModel):
+    id: int
+    status: str = ""
+    phone_number: str = ""
+    assistant_id: int | None = None
+    duration: float | int | None = None
+    created_at: str = ""
+    summary: str = ""

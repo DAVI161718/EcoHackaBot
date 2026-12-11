@@ -695,7 +695,7 @@ body {
 
 .home-actions-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
   gap: 14px;
   margin-bottom: 18px;
 }
@@ -4243,5 +4243,84 @@ h3 {
 
   .qr-picker-meta {
     display: none;
+  }
+}
+
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fontumi-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.fontumi-scope-box {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+
+.fontumi-scope-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fontumi-adv-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.fontumi-adv-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.fontumi-calls-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fontumi-calls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fontumi-call-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+
+.fontumi-call-summary {
+  color: var(--ink-2);
+  flex: 1 1 200px;
+}
+
+@media (max-width: 720px) {
+  .fontumi-form-grid {
+    grid-template-columns: 1fr;
   }
 }
