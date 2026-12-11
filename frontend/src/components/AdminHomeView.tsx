@@ -212,8 +212,8 @@ export function AdminHomeView({
             </svg>
           </div>
           <div className="home-action-body">
-            <strong>Grafo de Impacto · What-If</strong>
-            <span>Propagación de fallas en Reficar, IRC/RAO explicable y simulador presupuestal.</span>
+            <strong>Grafo de Impacto</strong>
+            <span>Visualiza cómo se conectan bodegas, repuestos, máquinas y procesos de planta.</span>
           </div>
           <span className="home-action-arrow" aria-hidden="true">
             →

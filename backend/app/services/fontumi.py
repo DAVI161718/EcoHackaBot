@@ -18,6 +18,8 @@ DEFAULT_FONTUMI_MCP_URL = "https://agents.fontumi.ai/mcp"
 DEFAULT_FONTUMI_TOKEN_URL = "https://agents.fontumi.ai/oauth/token"
 DEFAULT_FONTUMI_ASSISTANT_ID = 24573
 DEFAULT_FONTUMI_ASSISTANT_NAME = "Kronos assistant"
+DEFAULT_FONTUMI_TARGET_PHONE = "+573245032286"
+DEFAULT_FONTUMI_ADVISOR_PHONE = "+573016342812"
 _CLASS_PRIORITY = {"B": 0, "A": 1, "C": 2, "D": 3, "E": 4}
 
 
@@ -31,9 +33,9 @@ def ensure_fontumi_table(conn: sqlite3.Connection) -> None:
             client_id TEXT NOT NULL DEFAULT '',
             assistant_id INTEGER NOT NULL DEFAULT 24573,
             assistant_name TEXT NOT NULL DEFAULT 'Kronos assistant',
-            target_phone TEXT NOT NULL DEFAULT '',
+            target_phone TEXT NOT NULL DEFAULT '+573245032286',
             enabled INTEGER NOT NULL DEFAULT 1,
-            auto_call_on_critical INTEGER NOT NULL DEFAULT 0,
+            auto_call_on_critical INTEGER NOT NULL DEFAULT 1,
             updated_at TEXT NOT NULL DEFAULT ''
         );
         """
@@ -120,7 +122,7 @@ def get_fontumi_settings(
     db_asst_name = str(row["assistant_name"]).strip() if row else ""
     db_phone = str(row["target_phone"]).strip() if row else ""
     enabled = bool(row["enabled"]) if row else True
-    auto_call = bool(row["auto_call_on_critical"]) if row else False
+    auto_call = bool(row["auto_call_on_critical"]) if row else True
 
     env_access = (
         os.environ.get("FONTUMI_ACCESS_TOKEN", "").strip()
@@ -129,6 +131,7 @@ def get_fontumi_settings(
     env_refresh = os.environ.get("FONTUMI_REFRESH_TOKEN", "").strip()
     env_client_id = os.environ.get("FONTUMI_CLIENT_ID", "").strip()
     env_phone = os.environ.get("FONTUMI_PHONE_NUMBER", "").strip()
+    env_advisor = os.environ.get("FONTUMI_ADVISOR_PHONE", "").strip()
     env_asst_raw = os.environ.get("FONTUMI_ASSISTANT_ID", "").strip()
     env_asst_id = int(env_asst_raw) if env_asst_raw.isdigit() else 0
 
@@ -140,7 +143,14 @@ def get_fontumi_settings(
     eff_client_id = db_client_id or env_client_id or local_cache.get("client_id", "")
     eff_asst_id = db_asst_id or env_asst_id or DEFAULT_FONTUMI_ASSISTANT_ID
     eff_asst_name = db_asst_name or DEFAULT_FONTUMI_ASSISTANT_NAME
-    eff_phone = normalize_phone_e164(db_phone or env_phone) or (db_phone or env_phone)
+    eff_phone = (
+        normalize_phone_e164(db_phone or env_phone or DEFAULT_FONTUMI_TARGET_PHONE)
+        or DEFAULT_FONTUMI_TARGET_PHONE
+    )
+    eff_advisor = (
+        normalize_phone_e164(env_advisor or DEFAULT_FONTUMI_ADVISOR_PHONE)
+        or DEFAULT_FONTUMI_ADVISOR_PHONE
+    )
 
     if db_access or db_refresh:
         source = "db"
@@ -163,6 +173,7 @@ def get_fontumi_settings(
         "assistant_id": eff_asst_id,
         "assistant_name": eff_asst_name,
         "target_phone": eff_phone,
+        "advisor_phone": eff_advisor,
         "enabled": enabled,
         "auto_call_on_critical": auto_call,
         "masked_token": _mask_token(eff_access or eff_refresh),
@@ -496,9 +507,13 @@ def build_call_variables(
         }
 
     cls_raw = str(focus.get("ecopetrol_class") or "C").upper()
+    raw_name = str(focus.get("nombre") or "")
+    spoken_name = re.sub(r"\s*\([^)]*\)", "", raw_name).strip() or raw_name
+    raw_eq = str(focus.get("tag_equipo") or focus.get("area_operativa") or focus.get("categoria") or "la máquina")
+    spoken_eq = raw_eq.split("·")[-1].strip() if "·" in raw_eq else raw_eq
     return {
         "sku": str(focus.get("material_id") or ""),
-        "material_nombre": str(focus.get("nombre") or ""),
+        "material_nombre": spoken_name,
         "clase_ecopetrol": str(focus.get("ecopetrol_class_label") or f"Clase {cls_raw}"),
         "criticidad": str(focus.get("ved_class") or "Esencial"),
         "bodega": str(focus.get("bodega") or ""),
@@ -507,12 +522,12 @@ def build_call_variables(
         "punto_pedido": f"{focus.get('rop', 0)} {focus.get('unidad_medida', 'UND')}",
         "cantidad_sugerida": f"{focus.get('order_qty', 0)} {focus.get('unidad_medida', 'UND')}",
         "lead_time_dias": str(focus.get("lead_time_dias", 15)),
-        "equipo_critico": str(
-            focus.get("tag_equipo") or focus.get("area_operativa") or focus.get("categoria") or "Planta"
-        ),
+        "equipo_critico": spoken_eq,
         "ultimo_movimiento": mov_text,
         "total_criticos": str(len(critical)),
-        "resumen_criticos": " | ".join(top_lines) if top_lines else str(focus.get("nombre") or ""),
+        "resumen_criticos": " | ".join(top_lines) if top_lines else spoken_name,
+        "tecnico_telefono": DEFAULT_FONTUMI_TARGET_PHONE,
+        "asesor_telefono": DEFAULT_FONTUMI_ADVISOR_PHONE,
         "moneda": currency,
     }
 

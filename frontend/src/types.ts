@@ -267,6 +267,7 @@ export interface FontumiConfig {
   assistant_id: number;
   assistant_name: string;
   target_phone: string;
+  advisor_phone?: string;
   enabled: boolean;
   auto_call_on_critical: boolean;
   masked_token: string;

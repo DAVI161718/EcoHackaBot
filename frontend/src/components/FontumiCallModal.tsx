@@ -31,10 +31,10 @@ export function FontumiCallModal({
   const [config, setConfig] = useState<FontumiConfig | null>(null);
   const [assistants, setAssistants] = useState<FontumiAssistantItem[]>([]);
   const [recentCalls, setRecentCalls] = useState<FontumiCallRecord[]>([]);
-  const [targetPhone, setTargetPhone] = useState("");
+  const [targetPhone, setTargetPhone] = useState("+573245032286");
   const [assistantId, setAssistantId] = useState<number>(24573);
   const [callMode, setCallMode] = useState<"sku" | "summary">(
-    initialMaterialId ? "sku" : "summary"
+    initialMaterialId ? "sku" : "sku"
   );
   const [selectedSku, setSelectedSku] = useState<string>(() => {
     if (initialMaterialId) return initialMaterialId;
@@ -45,7 +45,7 @@ export function FontumiCallModal({
     return firstCrit?.material_id || "";
   });
   const [enabled, setEnabled] = useState(true);
-  const [autoCallOnCritical, setAutoCallOnCritical] = useState(false);
+  const [autoCallOnCritical, setAutoCallOnCritical] = useState(true);
   const [tokenInput, setTokenInput] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -227,14 +227,17 @@ export function FontumiCallModal({
 
           <div className="fontumi-form-grid">
             <div className="form-field">
-              <label htmlFor="fontumi-phone">Teléfono destino (formato internacional)</label>
+              <label htmlFor="fontumi-phone">Teléfono del Técnico (alerta automática)</label>
               <input
                 id="fontumi-phone"
                 type="tel"
                 value={targetPhone}
                 onChange={(e) => setTargetPhone(e.target.value)}
-                placeholder="+573001234567"
+                placeholder="+573245032286"
               />
+              <small className="mono-subtle">
+                Transferencia automática al asesor si el técnico acepta: {config?.advisor_phone || "+573016342812"}
+              </small>
             </div>
 
             <div className="form-field">

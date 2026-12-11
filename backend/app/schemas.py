@@ -434,9 +434,10 @@ class FontumiConfigResponse(BaseModel):
     mcp_url: str = "https://agents.fontumi.ai/mcp"
     assistant_id: int = 24573
     assistant_name: str = "Kronos assistant"
-    target_phone: str = ""
+    target_phone: str = "+573245032286"
+    advisor_phone: str = "+573016342812"
     enabled: bool = True
-    auto_call_on_critical: bool = False
+    auto_call_on_critical: bool = True
     masked_token: str = ""
     source: str = "none"
 
