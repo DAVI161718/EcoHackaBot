@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 import QRCode from "qrcode";
-import { fetchMovementImpact, postMovement } from "../api";
+import { fetchMovementImpact, postMovement, updateMaterialPhoto } from "../api";
 import type { AlertRecord, MaterialSummary, MovementImpactResponse, ThemeId } from "../types";
 import { statusBadgeClass } from "./PartInspector";
+import { ProductPhotoPicker } from "./ProductPhotoPicker";
 
 interface WarehouseViewProps {
   materials: MaterialSummary[];
@@ -12,6 +13,8 @@ interface WarehouseViewProps {
   onSelectSku: (sku: string) => void;
   onMovementCommitted: (alert: AlertRecord | null, msg: string) => void;
   onOpenQrLabels: () => void;
+  onOpenCreateModal: () => void;
+  onPhotoUpdated: () => void;
 }
 
 export function WarehouseView({
@@ -21,6 +24,8 @@ export function WarehouseView({
   onSelectSku,
   onMovementCommitted,
   onOpenQrLabels,
+  onOpenCreateModal,
+  onPhotoUpdated,
 }: WarehouseViewProps) {
   const [mode, setMode] = useState<"out" | "in">("out");
   const [qty, setQty] = useState(1);
@@ -32,6 +37,8 @@ export function WarehouseView({
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [editingPhoto, setEditingPhoto] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -47,6 +54,10 @@ export function WarehouseView({
     })
       .then(setQrDataUrl)
       .catch(() => setQrDataUrl(""));
+  }, [part?.material_id]);
+
+  useEffect(() => {
+    setEditingPhoto(false);
   }, [part?.material_id]);
 
   useEffect(() => {
@@ -194,7 +205,14 @@ export function WarehouseView({
             antes de retirar.
           </p>
         </div>
-        <div className="mode-switch" role="group" aria-label="Tipo de movimiento">
+        <div className="mode-switch" role="group" aria-label="Acciones de bodega">
+          <button
+            className="btn-primary"
+            onClick={onOpenCreateModal}
+            type="button"
+          >
+            + Nuevo producto
+          </button>
           <button
             className={`pill ${mode === "out" ? "is-active" : ""}`}
             onClick={() => setMode("out")}
@@ -364,9 +382,45 @@ export function WarehouseView({
               </div>
 
               <div className="phone-part-head">
-                <span className="mono-tag">{part.material_id}</span>
-                <h3>{part.nombre}</h3>
+                <div className="phone-part-head-row">
+                  <div>
+                    <span className="mono-tag">{part.material_id}</span>
+                    <h3>{part.nombre}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
+                    disabled={photoBusy}
+                    onClick={() => setEditingPhoto((v) => !v)}
+                  >
+                    {part.image_data ? "Cambiar foto" : "+ Foto"}
+                  </button>
+                </div>
+                {part.image_data && (
+                  <img
+                    src={part.image_data}
+                    alt={part.nombre}
+                    className="phone-part-photo"
+                  />
+                )}
               </div>
+
+              {editingPhoto && (
+                <ProductPhotoPicker
+                  value={part.image_data || ""}
+                  onChange={(dataUrl) => {
+                    setPhotoBusy(true);
+                    updateMaterialPhoto(part.material_id, dataUrl)
+                      .then(() => {
+                        setEditingPhoto(false);
+                        onPhotoUpdated();
+                      })
+                      .catch(() => {})
+                      .finally(() => setPhotoBusy(false));
+                  }}
+                />
+              )}
 
               <div className="location-banner">
                 <svg

@@ -8,6 +8,9 @@ interface AdminMaterialsViewProps {
   warehouses: string[];
   warehouse: string;
   onWarehouseChange: (w: string) => void;
+  categories: string[];
+  categoryFilter: string;
+  onCategoryFilterChange: (c: string) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   statusFilter: string;
@@ -18,6 +21,8 @@ interface AdminMaterialsViewProps {
   inspectRequestNonce: number;
   onSelectSku: (sku: string) => void;
   onAckAlert: (alertId: number) => void;
+  onOpenCreateModal: () => void;
+  onMaterialUpdated: () => void;
 }
 
 export function AdminMaterialsView({
@@ -26,6 +31,9 @@ export function AdminMaterialsView({
   warehouses,
   warehouse,
   onWarehouseChange,
+  categories,
+  categoryFilter,
+  onCategoryFilterChange,
   searchQuery,
   onSearchChange,
   statusFilter,
@@ -36,6 +44,8 @@ export function AdminMaterialsView({
   inspectRequestNonce,
   onSelectSku,
   onAckAlert,
+  onOpenCreateModal,
+  onMaterialUpdated,
 }: AdminMaterialsViewProps) {
   const [detailOpen, setDetailOpen] = useState(false);
 
@@ -69,6 +79,9 @@ export function AdminMaterialsView({
             Mostrando {materials.length} de {totalCount} repuestos registrados. Haz clic en cualquier material para ver su detalle.
           </p>
         </div>
+        <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
+          + Nuevo producto
+        </button>
       </div>
 
       {alerts.length > 0 && (
@@ -147,6 +160,20 @@ export function AdminMaterialsView({
                 </option>
               ))}
             </select>
+
+            <select
+              className="plant-select"
+              aria-label="Filtrar por categoría"
+              value={categoryFilter}
+              onChange={(e) => onCategoryFilterChange(e.target.value)}
+            >
+              <option value="ALL">Todas las categorías ({categories.length})</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="filter-pills materials-toolbar-filters" role="group" aria-label="Filtrar por estado">
@@ -212,16 +239,27 @@ export function AdminMaterialsView({
                     }}
                   >
                     <td className="td-primary">
-                      <span className="part-cell-name">
-                        {p.nombre}
-                        {p.static_erp_vulnerability === "QUIEBRE_OCULTO" && (
-                          <span className="hidden-stockout-badge">Quiebre Oculto ERP</span>
+                      <div className="part-primary-row">
+                        {p.image_data && (
+                          <img
+                            src={p.image_data}
+                            alt={p.nombre}
+                            className="part-thumb"
+                          />
                         )}
-                      </span>
-                      <span className="mono-tag">{p.material_id}</span>
-                      <span className="part-cell-sub">
-                        {p.bodega} · {p.pattern}
-                      </span>
+                        <div style={{ minWidth: 0 }}>
+                          <span className="part-cell-name">
+                            {p.nombre}
+                            {p.static_erp_vulnerability === "QUIEBRE_OCULTO" && (
+                              <span className="hidden-stockout-badge">Quiebre Oculto ERP</span>
+                            )}
+                          </span>
+                          <span className="mono-tag">{p.material_id}</span>
+                          <span className="part-cell-sub">
+                            {p.categoria} · {p.bodega} · {p.pattern}
+                          </span>
+                        </div>
+                      </div>
                     </td>
                     <td data-label="Ubicación">
                       <span className="mono-coord">{p.ubicacion}</span>
@@ -299,7 +337,11 @@ export function AdminMaterialsView({
               </button>
             </div>
             <div className="modal-body modal-inspector-host">
-              <PartInspector part={selectedPart} currency={currency} />
+              <PartInspector
+                part={selectedPart}
+                currency={currency}
+                onPhotoUpdated={onMaterialUpdated}
+              />
             </div>
           </div>
         </div>

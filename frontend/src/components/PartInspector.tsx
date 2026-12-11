@@ -4,14 +4,17 @@ import {
   formatMoney,
   sendTelegramLowStockAlert,
   simulateWhatIf,
+  updateMaterialPhoto,
 } from "../api";
 import type { MaterialSummary, MovementRecord, WhatIfItemSimulation } from "../types";
+import { ProductPhotoPicker } from "./ProductPhotoPicker";
 
 interface PartInspectorProps {
   part: MaterialSummary | null;
   currency?: string;
   portfolioSimItem?: WhatIfItemSimulation | null;
   onJumpToWarehouse?: (sku: string) => void;
+  onPhotoUpdated?: () => void;
 }
 
 export function statusBadgeClass(status: string): string {
@@ -26,6 +29,7 @@ export function PartInspector({
   currency = "COP",
   portfolioSimItem = null,
   onJumpToWarehouse,
+  onPhotoUpdated,
 }: PartInspectorProps) {
   const [delayDays, setDelayDays] = useState(0);
   const [demandMult, setDemandMult] = useState(1.0);
@@ -33,12 +37,15 @@ export function PartInspector({
   const [recentMovements, setRecentMovements] = useState<MovementRecord[]>([]);
   const [tgBusy, setTgBusy] = useState(false);
   const [tgFeedback, setTgFeedback] = useState<string | null>(null);
+  const [editingPhoto, setEditingPhoto] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   useEffect(() => {
     setDelayDays(0);
     setDemandMult(1.0);
     setWhatIfResult(null);
     setTgFeedback(null);
+    setEditingPhoto(false);
     if (!part) return;
     let cancelled = false;
     fetchMaterialDetail(part.material_id)
@@ -127,15 +134,51 @@ export function PartInspector({
   return (
     <aside className="panel inspector-panel" aria-label="Inspector del repuesto">
       <div className="inspector-head">
-        <div>
-          <span className="mono-tag">{part.material_id}</span>
-          <h2>{part.nombre}</h2>
-          <span className="panel-meta">
-            {part.bodega} · {part.tag_equipo || part.area_operativa}
-          </span>
+        <div className="inspector-head-main">
+          {part.image_data && (
+            <img
+              src={part.image_data}
+              alt={part.nombre}
+              className="inspector-photo-img"
+            />
+          )}
+          <div>
+            <span className="mono-tag">{part.material_id}</span>
+            <h2>{part.nombre}</h2>
+            <span className="panel-meta">
+              {part.categoria} · {part.bodega} · {part.tag_equipo || part.area_operativa}
+            </span>
+          </div>
         </div>
-        <span className={`status-badge ${statusBadgeClass(activeStatus)}`}>{activeStatusLabel}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ height: 30, fontSize: 12 }}
+            disabled={photoBusy}
+            onClick={() => setEditingPhoto((v) => !v)}
+          >
+            {part.image_data ? "Cambiar foto" : "+ Agregar foto"}
+          </button>
+          <span className={`status-badge ${statusBadgeClass(activeStatus)}`}>{activeStatusLabel}</span>
+        </div>
       </div>
+
+      {editingPhoto && (
+        <ProductPhotoPicker
+          value={part.image_data || ""}
+          onChange={(dataUrl) => {
+            setPhotoBusy(true);
+            updateMaterialPhoto(part.material_id, dataUrl)
+              .then(() => {
+                setEditingPhoto(false);
+                onPhotoUpdated?.();
+              })
+              .catch(() => {})
+              .finally(() => setPhotoBusy(false));
+          }}
+        />
+      )}
 
       <div className="inspector-body-grid">
         <div className="inspector-col">

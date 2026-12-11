@@ -455,3 +455,82 @@ def test_telegram_config_and_low_stock_alert_dispatch(
     assert summ.status_code == 200
     assert summ.json()["ok"] is True
     assert len(sent_calls) == 3
+
+
+def test_create_material_with_photo_for_admin_and_warehouse_and_category_filter(client: TestClient):
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    usr = client.post("/api/auth/login", json={"username": "usuario", "password": "12345678"})
+    assert adm.status_code == 200 and usr.status_code == 200
+    adm_h = {"Authorization": f"Bearer {adm.json()['token']}"}
+    usr_h = {"Authorization": f"Bearer {usr.json()['token']}"}
+
+    tiny_png_b64 = (
+        "data:image/png;base64,"
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+    )
+
+    # Admin crea producto Nuevo Clase B con foto y cantidad instalada 40 (RCA = 4, ref_pp = ceil(30*4/360) = 1)
+    r1 = client.post(
+        "/api/materials",
+        headers=adm_h,
+        json={
+            "material_id": "MAT-TEST-001",
+            "nombre": "Válvula de Alivio Seguridad 3in",
+            "categoria": "Válvulas Especiales",
+            "unidad_medida": "UND",
+            "bodega": "Bodega Central",
+            "ubicacion": "PAS-B · FIL-02 · EST-04",
+            "ecopetrol_class": "B",
+            "tipo_codigo": "Nuevo",
+            "cantidad_instalada": 40,
+            "horizonte_anios": 1,
+            "stock_actual": 2,
+            "lead_time_dias": 30,
+            "costo_unitario": 8500000,
+            "image_data": tiny_png_b64,
+        },
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["material"]["material_id"] == "MAT-TEST-001"
+    assert d1["material"]["image_data"] == tiny_png_b64
+    assert d1["material"]["ref_pp"] == 1
+    assert d1["material"]["ref_sm"] == 4
+    assert "Válvulas Especiales" in d1["categories"]
+
+    # Bodeguero (usuario) también puede crear un producto nuevo sin pasar SKU (autogenerado)
+    r2 = client.post(
+        "/api/materials",
+        headers=usr_h,
+        json={
+            "nombre": "Sensor Presión Diferencial",
+            "categoria": "Instrumentación",
+            "unidad_medida": "UND",
+            "bodega": "Bodega Central",
+            "ecopetrol_class": "A",
+            "tipo_codigo": "Nuevo",
+            "cantidad_instalada": 10,
+            "stock_actual": 3,
+            "lead_time_dias": 20,
+            "costo_unitario": 4200000,
+        },
+    )
+    assert r2.status_code == 200
+    sku2 = r2.json()["material"]["material_id"]
+    assert sku2.startswith("MAT-")
+
+    # Bodeguero actualiza la foto del producto recién creado
+    r_photo = client.patch(
+        f"/api/materials/{sku2}/photo",
+        headers=usr_h,
+        json={"image_data": tiny_png_b64},
+    )
+    assert r_photo.status_code == 200
+    assert r_photo.json()["image_data"] == tiny_png_b64
+
+    # Filtro por categoría en dashboard
+    dash_cat = client.get("/api/dashboard?category=V%C3%A1lvulas%20Especiales")
+    assert dash_cat.status_code == 200
+    items = dash_cat.json()["materials"]
+    assert len(items) == 1
+    assert items[0]["material_id"] == "MAT-TEST-001"

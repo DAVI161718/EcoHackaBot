@@ -4,7 +4,10 @@ import type {
   DatasetInfo,
   DatasetInspectResponse,
   LoginResponse,
+  MaterialCreatePayload,
+  MaterialCreateResponse,
   MaterialDetailResponse,
+  MaterialSummary,
   MovementCreateResponse,
   MovementImpactResponse,
   OverstockResponse,
@@ -110,6 +113,7 @@ export function fetchDashboard(params: {
   status?: string;
   q?: string;
   ecopetrol_class?: string;
+  category?: string;
 }): Promise<DashboardResponse> {
   const sp = new URLSearchParams();
   if (params.warehouse) sp.set("warehouse", params.warehouse);
@@ -118,7 +122,34 @@ export function fetchDashboard(params: {
   if (params.ecopetrol_class && params.ecopetrol_class !== "ALL") {
     sp.set("ecopetrol_class", params.ecopetrol_class);
   }
+  if (params.category && params.category !== "ALL") {
+    sp.set("category", params.category);
+  }
   return requestJson<DashboardResponse>(`/api/dashboard?${sp.toString()}`);
+}
+
+export function createMaterial(
+  payload: MaterialCreatePayload
+): Promise<MaterialCreateResponse> {
+  return requestJson<MaterialCreateResponse>("/api/materials", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateMaterialPhoto(
+  sku: string,
+  imageData: string
+): Promise<MaterialSummary> {
+  return requestJson<MaterialSummary>(
+    `/api/materials/${encodeURIComponent(sku)}/photo`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image_data: imageData }),
+    }
+  );
 }
 
 export function fetchMaterialDetail(sku: string): Promise<MaterialDetailResponse> {

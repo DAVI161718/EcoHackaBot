@@ -113,6 +113,7 @@ export interface MaterialSummary {
   static_erp_vulnerability: "QUIEBRE_OCULTO" | "COMPRA_EXCESIVA" | "ALINEADO" | string;
   static_erp_note: string;
   explanation: ExplanationBlock;
+  image_data?: string;
   history: number[];
   forecast: number[];
 }
@@ -186,10 +187,42 @@ export interface DatasetInfo {
 export interface DashboardResponse {
   dataset: DatasetInfo;
   warehouses: string[];
+  categories?: string[];
   selected_warehouse: string;
   kpis: DashboardKPIs;
   materials: MaterialSummary[];
   alerts: AlertRecord[];
+}
+
+export interface MaterialCreatePayload {
+  material_id?: string;
+  nombre: string;
+  categoria: string;
+  unidad_medida: string;
+  bodega: string;
+  ubicacion?: string;
+  area_operativa?: string;
+  tag_equipo?: string;
+  marca?: string;
+  numero_parte?: string;
+  ecopetrol_class: "A" | "B" | "C" | "D" | "E" | "";
+  tipo_codigo: "Nuevo" | "Existente";
+  cantidad_instalada: number;
+  horizonte_anios?: number;
+  stock_actual: number;
+  stock_transito?: number;
+  lead_time_dias: number;
+  costo_unitario: number;
+  costo_parada_dia?: number;
+  criticidad?: string;
+  image_data?: string;
+}
+
+export interface MaterialCreateResponse {
+  material: MaterialSummary;
+  kpis: DashboardKPIs;
+  warehouses: string[];
+  categories: string[];
 }
 
 export interface MaterialDetailResponse {

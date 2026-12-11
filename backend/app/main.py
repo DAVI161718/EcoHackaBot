@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.db import (
     compute_kpis,
+    create_material_in_db,
     forecast_result_from_material,
     get_active_dataset,
     get_connection,
@@ -21,10 +22,12 @@ from app.db import (
     ingest_dataset_into_db,
     init_db,
     list_alerts,
+    list_categories,
     list_materials,
     list_recent_movements,
     list_warehouses,
     record_movement,
+    update_material_photo_in_db,
 )
 from app.schemas import (
     AssistantQueryRequest,
@@ -33,7 +36,11 @@ from app.schemas import (
     DatasetInspectResponse,
     LoginRequest,
     LoginResponse,
+    MaterialCreateRequest,
+    MaterialCreateResponse,
     MaterialDetailResponse,
+    MaterialPhotoUpdateRequest,
+    MaterialSummary,
     MovementCreateRequest,
     MovementCreateResponse,
     MovementImpactResponse,
@@ -249,6 +256,7 @@ def get_dashboard(
     status: str = Query(default="all"),
     q: str = Query(default=""),
     ecopetrol_class: str = Query(default="ALL"),
+    category: str = Query(default="ALL"),
 ) -> DashboardResponse:
     conn = get_connection()
     try:
@@ -256,6 +264,7 @@ def get_dashboard(
         if not ds:
             ds = load_demo_dataset_if_needed(force=True)
         warehouses = list_warehouses(conn)
+        categories = list_categories(conn)
         wh_all_mats = list_materials(conn, warehouse=warehouse)
         filtered_mats = list_materials(
             conn,
@@ -263,6 +272,7 @@ def get_dashboard(
             status=status,
             query=q,
             ecopetrol_class=ecopetrol_class,
+            category=category,
         )
         kpis = compute_kpis(
             wh_all_mats,
@@ -274,11 +284,77 @@ def get_dashboard(
         return DashboardResponse(
             dataset=ds,
             warehouses=warehouses,
+            categories=categories,
             selected_warehouse=warehouse,
             kpis=kpis,
             materials=filtered_mats,
             alerts=alerts,
         )
+    finally:
+        conn.close()
+
+
+@app.post("/api/materials", response_model=MaterialCreateResponse)
+def create_material(
+    payload: MaterialCreateRequest,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> MaterialCreateResponse:
+    token = extract_token_from_headers(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        init_db(conn)
+        if token:
+            user = get_user_by_token(conn, token)
+            if not user:
+                raise HTTPException(status_code=401, detail="Sesión inválida o expirada.")
+        ds = get_active_dataset(conn)
+        if not ds:
+            load_demo_dataset_if_needed(force=True)
+            ds = get_active_dataset(conn)
+        currency = ds.get("currency", "COP") if ds else "COP"
+        created = create_material_in_db(conn, payload.model_dump())
+        all_mats = list_materials(conn)
+        warehouses = list_warehouses(conn)
+        categories = list_categories(conn)
+        kpis = compute_kpis(
+            all_mats,
+            currency=currency,
+            on_time_delivery_pct=float(ds.get("on_time_delivery_pct", 0.0)) if ds else 0.0,
+            pending_plans_count=int(ds.get("pending_plans_count", 0)) if ds else 0,
+        )
+        return MaterialCreateResponse(
+            material=MaterialSummary(**created),
+            kpis=kpis,
+            warehouses=warehouses,
+            categories=categories,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.patch("/api/materials/{sku}/photo", response_model=MaterialSummary)
+def update_material_photo(
+    sku: str,
+    payload: MaterialPhotoUpdateRequest,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> MaterialSummary:
+    token = extract_token_from_headers(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        if token:
+            user = get_user_by_token(conn, token)
+            if not user:
+                raise HTTPException(status_code=401, detail="Sesión inválida o expirada.")
+        updated = update_material_photo_in_db(conn, sku, payload.image_data)
+        return MaterialSummary(**updated)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         conn.close()
 

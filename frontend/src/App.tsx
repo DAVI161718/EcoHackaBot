@@ -10,6 +10,7 @@ import {
 import { AdminHomeView } from "./components/AdminHomeView";
 import { AdminMaterialsView } from "./components/AdminMaterialsView";
 import { AssistantOverstockView } from "./components/AssistantOverstockView";
+import { CreateMaterialModal } from "./components/CreateMaterialModal";
 import { LoginView } from "./components/LoginView";
 import { QrLabelsModal } from "./components/QrLabelsModal";
 import { ThemeToggle } from "./components/ThemeToggle";
@@ -40,6 +41,7 @@ export function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [warehouse, setWarehouse] = useState<string>("ALL");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedSku, setSelectedSku] = useState<string>("");
@@ -50,6 +52,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
@@ -127,6 +130,7 @@ export function App() {
         status: activeView === "warehouse" && user.role === "admin" ? statusFilter : "all",
         q: searchQuery,
         ecopetrol_class: "ALL",
+        category: activeView === "warehouse" && user.role === "admin" ? categoryFilter : "ALL",
       });
       setDashboard(data);
       setError(null);
@@ -141,7 +145,7 @@ export function App() {
     } finally {
       setLoading(false);
     }
-  }, [user, warehouse, statusFilter, searchQuery, activeView]);
+  }, [user, warehouse, categoryFilter, statusFilter, searchQuery, activeView]);
 
   useEffect(() => {
     if (user) {
@@ -567,6 +571,9 @@ export function App() {
                 warehouses={dashboard.warehouses}
                 warehouse={warehouse}
                 onWarehouseChange={setWarehouse}
+                categories={dashboard.categories || []}
+                categoryFilter={categoryFilter}
+                onCategoryFilterChange={setCategoryFilter}
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
                 statusFilter={statusFilter}
@@ -577,6 +584,11 @@ export function App() {
                 inspectRequestNonce={inspectNonce}
                 onSelectSku={setSelectedSku}
                 onAckAlert={(id) => void handleAckAlert(id)}
+                onOpenCreateModal={() => setShowCreateModal(true)}
+                onMaterialUpdated={() => {
+                  notify("Foto del producto actualizada.");
+                  void refreshDashboard();
+                }}
               />
             )}
 
@@ -588,6 +600,11 @@ export function App() {
                 onSelectSku={setSelectedSku}
                 onMovementCommitted={handleMovementCommitted}
                 onOpenQrLabels={() => setShowQrModal(true)}
+                onOpenCreateModal={() => setShowCreateModal(true)}
+                onPhotoUpdated={() => {
+                  notify("Foto del producto actualizada.");
+                  void refreshDashboard();
+                }}
               />
             )}
 
@@ -692,6 +709,23 @@ export function App() {
           </button>
         </nav>
       </div>
+
+      {showCreateModal && (
+        <CreateMaterialModal
+          warehouses={dashboard?.warehouses || []}
+          categories={dashboard?.categories || []}
+          defaultWarehouse={warehouse}
+          onClose={() => setShowCreateModal(false)}
+          onCreated={(res) => {
+            setWarehouse("ALL");
+            setCategoryFilter("ALL");
+            setStatusFilter("all");
+            setSelectedSku(res.material.material_id);
+            notify(`Producto ${res.material.material_id} registrado correctamente.`);
+            void refreshDashboard();
+          }}
+        />
+      )}
 
       {showQrModal && (
         <QrLabelsModal

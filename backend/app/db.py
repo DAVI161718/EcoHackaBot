@@ -3,12 +3,15 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Literal
 
 from app.services.auth import ensure_sessions_table
+from app.services.data_loader import parse_location_components
 from app.services.forecasting import ForecastResult, run_forecast_and_backtest
 from app.services.optimizer import assign_abc_classes, optimize_material
 
@@ -153,6 +156,7 @@ def init_db(conn: sqlite3.Connection) -> None:
             static_erp_vulnerability TEXT NOT NULL DEFAULT 'ALINEADO',
             static_erp_note TEXT NOT NULL DEFAULT '',
             explanation_json TEXT NOT NULL DEFAULT '{}',
+            image_data TEXT NOT NULL DEFAULT '',
             history_json TEXT NOT NULL,
             forecast_json TEXT NOT NULL
         );
@@ -184,6 +188,9 @@ def init_db(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    mat_cols_after = _table_columns(conn, "materials")
+    if mat_cols_after and "image_data" not in mat_cols_after:
+        conn.execute("ALTER TABLE materials ADD COLUMN image_data TEXT NOT NULL DEFAULT ''")
     conn.commit()
 
 
@@ -198,6 +205,152 @@ def row_to_material_dict(row: sqlite3.Row) -> dict[str, Any]:
     d["forecast"] = json.loads(d.pop("forecast_json"))
     d["explanation"] = json.loads(d.pop("explanation_json") or "{}")
     return d
+
+
+def _insert_material_row(
+    conn: sqlite3.Connection,
+    *,
+    sku: str,
+    dataset_id: int,
+    mat: dict[str, Any],
+    fc: ForecastResult,
+    opt: Any,
+    image_data: str = "",
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO materials (
+            material_id, dataset_id, nombre, categoria, unidad_medida, bodega, ubicacion,
+            aisle, row_num, shelf_num, area_operativa, tag_equipo, planta_alterna_excedente,
+            ecopetrol_class, tipo_codigo, cantidad_instalada, horizonte_anios,
+            ref_pp, ref_sm, planned_qty, next_plan_date, plan_type, shortage_months,
+            specs_json, stock_actual, stock_transito, net_position,
+            lead_time_dias, costo_unitario, costo_parada_dia, criticidad_raw,
+            ved_class, abc_class, xyz_class, matrix_label, service_level,
+            safety_stock, safety_stock_method, rop, eoq, max_optimal_stock,
+            days_of_coverage, days_since_last_consumption, status, status_label,
+            order_qty, order_deadline_days, deadline_label, excess_units,
+            immobilized_capital, annual_holding_cost_saved, estimated_order_cost,
+            expected_downtime_risk_avoided, risk_per_dollar_ratio, risk_index, reason,
+            pattern, model_used, adi, cv2, monthly_demand, daily_demand, daily_std,
+            demand_30d, demand_90d, demand_probability, expected_order_size,
+            smoothing_alpha, trailing_zero_months, non_zero_months, non_zero_std,
+            naive_sma_monthly, one_step_mae, one_step_sma_mae,
+            accuracy_pct, sma_accuracy_pct, backtest_mae, sma_mae, improvement_pct,
+            static_erp_rop, static_erp_order_qty, static_erp_vulnerability, static_erp_note,
+            explanation_json, image_data, history_json, forecast_json
+        ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?
+        )
+        """,
+        (
+            sku,
+            dataset_id,
+            mat["nombre"],
+            mat["categoria"],
+            mat["unidad_medida"],
+            mat["bodega"],
+            mat["ubicacion"],
+            mat["aisle"],
+            int(mat["row_num"]),
+            int(mat["shelf_num"]),
+            mat["area_operativa"],
+            str(mat.get("tag_equipo") or mat["area_operativa"]),
+            str(mat.get("planta_alterna_excedente") or ""),
+            str(mat.get("ecopetrol_class") or ""),
+            str(mat.get("tipo_codigo") or "Existente"),
+            int(mat.get("cantidad_instalada") or 0),
+            int(mat.get("horizonte_anios") or 1),
+            mat.get("ref_pp"),
+            mat.get("ref_sm"),
+            int(mat.get("planned_qty") or 0),
+            str(mat.get("next_plan_date") or ""),
+            str(mat.get("plan_type") or ""),
+            int(mat.get("shortage_months") or 0),
+            json.dumps(mat["specs"], ensure_ascii=False),
+            int(mat["stock_actual"]),
+            int(mat.get("stock_transito", 0)),
+            opt.net_position,
+            int(mat["lead_time_dias"]),
+            float(mat["costo_unitario"]),
+            float(mat.get("costo_parada_dia", 0.0)),
+            str(mat["criticidad"]),
+            opt.ved_class,
+            opt.abc_class,
+            opt.xyz_class,
+            opt.matrix_label,
+            opt.service_level,
+            opt.safety_stock,
+            opt.safety_stock_method,
+            opt.rop,
+            opt.eoq,
+            opt.max_optimal_stock,
+            opt.days_of_coverage,
+            opt.days_since_last_consumption,
+            opt.status,
+            opt.status_label,
+            opt.order_qty,
+            opt.order_deadline_days,
+            opt.deadline_label,
+            opt.excess_units,
+            opt.immobilized_capital,
+            opt.annual_holding_cost_saved,
+            opt.estimated_order_cost,
+            opt.expected_downtime_risk_avoided,
+            opt.risk_per_dollar_ratio,
+            opt.risk_index,
+            opt.reason,
+            fc.pattern,
+            fc.model_used,
+            fc.adi,
+            fc.cv2,
+            fc.monthly_demand,
+            fc.daily_demand,
+            fc.daily_std,
+            fc.demand_30d,
+            fc.demand_90d,
+            fc.demand_probability,
+            fc.expected_order_size,
+            fc.smoothing_alpha,
+            fc.trailing_zero_months,
+            fc.non_zero_months,
+            fc.non_zero_std,
+            fc.naive_sma_monthly,
+            fc.one_step_mae,
+            fc.one_step_sma_mae,
+            fc.accuracy_pct,
+            fc.sma_accuracy_pct,
+            fc.backtest_mae,
+            fc.sma_mae,
+            fc.improvement_pct,
+            opt.static_erp_rop,
+            opt.static_erp_order_qty,
+            opt.static_erp_vulnerability,
+            opt.static_erp_note,
+            json.dumps(opt.explanation, ensure_ascii=False),
+            image_data,
+            json.dumps(fc.history),
+            json.dumps(fc.forecast),
+        ),
+    )
 
 
 def ingest_dataset_into_db(
@@ -262,139 +415,14 @@ def ingest_dataset_into_db(
             fc = forecasts[sku]
             abc_cls = abc_map.get(sku, "B")
             opt = optimize_material(mat, fc, abc_class=abc_cls, currency=currency)
-
-            conn.execute(
-                """
-                INSERT INTO materials (
-                    material_id, dataset_id, nombre, categoria, unidad_medida, bodega, ubicacion,
-                    aisle, row_num, shelf_num, area_operativa, tag_equipo, planta_alterna_excedente,
-                    ecopetrol_class, tipo_codigo, cantidad_instalada, horizonte_anios,
-                    ref_pp, ref_sm, planned_qty, next_plan_date, plan_type, shortage_months,
-                    specs_json, stock_actual, stock_transito, net_position,
-                    lead_time_dias, costo_unitario, costo_parada_dia, criticidad_raw,
-                    ved_class, abc_class, xyz_class, matrix_label, service_level,
-                    safety_stock, safety_stock_method, rop, eoq, max_optimal_stock,
-                    days_of_coverage, days_since_last_consumption, status, status_label,
-                    order_qty, order_deadline_days, deadline_label, excess_units,
-                    immobilized_capital, annual_holding_cost_saved, estimated_order_cost,
-                    expected_downtime_risk_avoided, risk_per_dollar_ratio, risk_index, reason,
-                    pattern, model_used, adi, cv2, monthly_demand, daily_demand, daily_std,
-                    demand_30d, demand_90d, demand_probability, expected_order_size,
-                    smoothing_alpha, trailing_zero_months, non_zero_months, non_zero_std,
-                    naive_sma_monthly, one_step_mae, one_step_sma_mae,
-                    accuracy_pct, sma_accuracy_pct, backtest_mae, sma_mae, improvement_pct,
-                    static_erp_rop, static_erp_order_qty, static_erp_vulnerability, static_erp_note,
-                    explanation_json, history_json, forecast_json
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?,
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?, ?
-                )
-                """,
-                (
-                    sku,
-                    dataset_id,
-                    mat["nombre"],
-                    mat["categoria"],
-                    mat["unidad_medida"],
-                    mat["bodega"],
-                    mat["ubicacion"],
-                    mat["aisle"],
-                    int(mat["row_num"]),
-                    int(mat["shelf_num"]),
-                    mat["area_operativa"],
-                    str(mat.get("tag_equipo") or mat["area_operativa"]),
-                    str(mat.get("planta_alterna_excedente") or ""),
-                    str(mat.get("ecopetrol_class") or ""),
-                    str(mat.get("tipo_codigo") or "Existente"),
-                    int(mat.get("cantidad_instalada") or 0),
-                    int(mat.get("horizonte_anios") or 1),
-                    mat.get("ref_pp"),
-                    mat.get("ref_sm"),
-                    int(mat.get("planned_qty") or 0),
-                    str(mat.get("next_plan_date") or ""),
-                    str(mat.get("plan_type") or ""),
-                    int(mat.get("shortage_months") or 0),
-                    json.dumps(mat["specs"], ensure_ascii=False),
-                    int(mat["stock_actual"]),
-                    int(mat.get("stock_transito", 0)),
-                    opt.net_position,
-                    int(mat["lead_time_dias"]),
-                    float(mat["costo_unitario"]),
-                    float(mat.get("costo_parada_dia", 0.0)),
-                    str(mat["criticidad"]),
-                    opt.ved_class,
-                    opt.abc_class,
-                    opt.xyz_class,
-                    opt.matrix_label,
-                    opt.service_level,
-                    opt.safety_stock,
-                    opt.safety_stock_method,
-                    opt.rop,
-                    opt.eoq,
-                    opt.max_optimal_stock,
-                    opt.days_of_coverage,
-                    opt.days_since_last_consumption,
-                    opt.status,
-                    opt.status_label,
-                    opt.order_qty,
-                    opt.order_deadline_days,
-                    opt.deadline_label,
-                    opt.excess_units,
-                    opt.immobilized_capital,
-                    opt.annual_holding_cost_saved,
-                    opt.estimated_order_cost,
-                    opt.expected_downtime_risk_avoided,
-                    opt.risk_per_dollar_ratio,
-                    opt.risk_index,
-                    opt.reason,
-                    fc.pattern,
-                    fc.model_used,
-                    fc.adi,
-                    fc.cv2,
-                    fc.monthly_demand,
-                    fc.daily_demand,
-                    fc.daily_std,
-                    fc.demand_30d,
-                    fc.demand_90d,
-                    fc.demand_probability,
-                    fc.expected_order_size,
-                    fc.smoothing_alpha,
-                    fc.trailing_zero_months,
-                    fc.non_zero_months,
-                    fc.non_zero_std,
-                    fc.naive_sma_monthly,
-                    fc.one_step_mae,
-                    fc.one_step_sma_mae,
-                    fc.accuracy_pct,
-                    fc.sma_accuracy_pct,
-                    fc.backtest_mae,
-                    fc.sma_mae,
-                    fc.improvement_pct,
-                    opt.static_erp_rop,
-                    opt.static_erp_order_qty,
-                    opt.static_erp_vulnerability,
-                    opt.static_erp_note,
-                    json.dumps(opt.explanation, ensure_ascii=False),
-                    json.dumps(fc.history),
-                    json.dumps(fc.forecast),
-                ),
+            _insert_material_row(
+                conn,
+                sku=sku,
+                dataset_id=dataset_id,
+                mat=mat,
+                fc=fc,
+                opt=opt,
+                image_data=str(mat.get("image_data") or ""),
             )
 
     return {
@@ -433,6 +461,7 @@ def list_materials(
     status: str | None = None,
     query: str | None = None,
     ecopetrol_class: str | None = None,
+    category: str | None = None,
 ) -> list[dict[str, Any]]:
     clauses: list[str] = []
     params: list[Any] = []
@@ -445,6 +474,9 @@ def list_materials(
     if ecopetrol_class and ecopetrol_class != "ALL":
         clauses.append("ecopetrol_class = ?")
         params.append(ecopetrol_class.strip().upper())
+    if category and category != "ALL":
+        clauses.append("LOWER(categoria) = LOWER(?)")
+        params.append(category.strip())
     if query and query.strip():
         q = f"%{query.strip().lower()}%"
         clauses.append(
@@ -471,6 +503,187 @@ def get_material(conn: sqlite3.Connection, material_id: str) -> dict[str, Any] |
 def list_warehouses(conn: sqlite3.Connection) -> list[str]:
     rows = conn.execute("SELECT DISTINCT bodega FROM materials ORDER BY bodega ASC").fetchall()
     return [str(r["bodega"]) for r in rows]
+
+
+def list_categories(conn: sqlite3.Connection) -> list[str]:
+    rows = conn.execute(
+        "SELECT DISTINCT categoria FROM materials WHERE TRIM(categoria) != '' ORDER BY categoria ASC"
+    ).fetchall()
+    return [str(r["categoria"]) for r in rows]
+
+
+def _validate_image_data(image_data: str) -> str:
+    clean = str(image_data or "").strip()
+    if not clean:
+        return ""
+    if not re.match(r"^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$", clean):
+        raise ValueError("Formato de imagen inválido. Sube JPG, PNG o WebP válido.")
+    if len(clean) > 1_400_000:
+        raise ValueError("La imagen es demasiado pesada (máximo ~1 MB).")
+    return clean
+
+
+def _next_material_sku(conn: sqlite3.Connection) -> str:
+    rows = conn.execute("SELECT material_id FROM materials").fetchall()
+    max_num = 100
+    for r in rows:
+        m = re.match(r"^MAT-(\d+)$", str(r["material_id"]).upper())
+        if m:
+            max_num = max(max_num, int(m.group(1)))
+    candidate = f"MAT-{max_num + 1:03d}"
+    while get_material(conn, candidate) is not None:
+        max_num += 1
+        candidate = f"MAT-{max_num + 1:03d}"
+    return candidate
+
+
+def _class_to_default_criticidad(eco_class: str) -> str:
+    cls = eco_class.strip().upper()
+    if cls in ("B", "A", "E"):
+        return "Vital"
+    if cls == "C":
+        return "Deseable"
+    return "Esencial"
+
+
+def create_material_in_db(
+    conn: sqlite3.Connection, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Crea un producto nuevo en SQLite aplicando reglas oficiales Ecopetrol y calcula su optimización."""
+    init_db(conn)
+    ds = get_active_dataset(conn)
+    dataset_id = int(ds["id"]) if ds else 1
+    currency = ds.get("currency", "COP") if ds else "COP"
+
+    raw_sku = str(payload.get("material_id") or "").strip().upper()
+    sku = re.sub(r"[^A-Z0-9._-]+", "-", raw_sku).strip("-") if raw_sku else _next_material_sku(conn)
+    if not sku:
+        sku = _next_material_sku(conn)
+    if get_material(conn, sku) is not None:
+        raise ValueError(f"Ya existe un producto con el código '{sku}'.")
+
+    nombre = str(payload.get("nombre") or "").strip()
+    if len(nombre) < 2:
+        raise ValueError("El nombre del producto es obligatorio.")
+
+    categoria = str(payload.get("categoria") or "").strip() or "Mecánico"
+    unidad = str(payload.get("unidad_medida") or "").strip().upper() or "UND"
+    bodega = str(payload.get("bodega") or "").strip() or "Bodega Principal"
+    ubicacion, aisle, row_num, shelf_num = parse_location_components(
+        str(payload.get("ubicacion") or ""), categoria, sku
+    )
+    eco_class = str(payload.get("ecopetrol_class") or "A").strip().upper()
+    tipo_codigo = str(payload.get("tipo_codigo") or "Nuevo").strip().capitalize()
+    if tipo_codigo not in ("Nuevo", "Existente"):
+        tipo_codigo = "Nuevo"
+    cantidad_instalada = max(0, int(payload.get("cantidad_instalada") or 0))
+    horizonte_anios = 2 if int(payload.get("horizonte_anios") or 1) >= 2 else 1
+    stock_actual = max(0, int(payload.get("stock_actual") or 0))
+    stock_transito = max(0, int(payload.get("stock_transito") or 0))
+    lead_time_dias = max(1, int(payload.get("lead_time_dias") or 30))
+    costo_unitario = max(0.0, float(payload.get("costo_unitario") or 0.0))
+    costo_parada_dia = max(0.0, float(payload.get("costo_parada_dia") or 0.0))
+    criticidad = str(payload.get("criticidad") or "").strip() or _class_to_default_criticidad(eco_class)
+    tag_equipo = str(payload.get("tag_equipo") or "").strip()
+    marca = str(payload.get("marca") or "").strip()
+    numero_parte = str(payload.get("numero_parte") or "").strip()
+    area_operativa = str(payload.get("area_operativa") or "").strip() or f"Bodega · {categoria}"
+    image_data = _validate_image_data(str(payload.get("image_data") or ""))
+
+    # Reglas oficiales del Instructivo (Código Nuevo A/B/C: RCA = 10% × cantidad_instalada)
+    ref_pp: int | None = None
+    ref_sm: int | None = None
+    if eco_class in ("A", "B", "C") and cantidad_instalada > 0:
+        factor = 0.10 if tipo_codigo == "Nuevo" else 0.20
+        rca = max(0.1, float(cantidad_instalada) * factor)
+        ref_pp = max(1, int(math.ceil((float(lead_time_dias) * rca) / 360.0)))
+        ref_sm = max(ref_pp, int(math.ceil(rca * float(horizonte_anios))))
+
+    specs: list[dict[str, str]] = [
+        {"k": "Categoría", "v": categoria},
+        {"k": "Clase / Código", "v": f"Clase {eco_class or 'A'} ({tipo_codigo})"},
+    ]
+    if marca:
+        specs.append({"k": "Marca", "v": marca})
+    if numero_parte:
+        specs.append({"k": "N° Parte", "v": numero_parte})
+    if tag_equipo:
+        specs.append({"k": "Equipo", "v": tag_equipo})
+    elif cantidad_instalada > 0:
+        specs.append({"k": "Cant. instalada", "v": f"{cantidad_instalada} uds"})
+
+    mat_dict: dict[str, Any] = {
+        "material_id": sku,
+        "nombre": nombre,
+        "categoria": categoria,
+        "unidad_medida": unidad,
+        "bodega": bodega,
+        "ubicacion": ubicacion,
+        "aisle": aisle,
+        "row_num": row_num,
+        "shelf_num": shelf_num,
+        "area_operativa": area_operativa,
+        "tag_equipo": tag_equipo or area_operativa,
+        "planta_alterna_excedente": "",
+        "ecopetrol_class": eco_class,
+        "tipo_codigo": tipo_codigo,
+        "cantidad_instalada": cantidad_instalada,
+        "horizonte_anios": horizonte_anios,
+        "ref_pp": ref_pp,
+        "ref_sm": ref_sm,
+        "planned_qty": 0,
+        "next_plan_date": "",
+        "plan_type": "",
+        "shortage_months": 0,
+        "specs": specs[:4],
+        "stock_actual": stock_actual,
+        "stock_transito": stock_transito,
+        "lead_time_dias": lead_time_dias,
+        "costo_unitario": costo_unitario,
+        "costo_parada_dia": costo_parada_dia,
+        "criticidad": criticidad,
+    }
+
+    series = [0.0] * 12
+    fc = run_forecast_and_backtest(series, horizon=6)
+    abc_cls = "A" if costo_unitario >= 15_000_000 else ("B" if costo_unitario >= 3_000_000 else "C")
+    opt = optimize_material(mat_dict, fc, abc_class=abc_cls, currency=currency)
+
+    with conn:
+        _insert_material_row(
+            conn,
+            sku=sku,
+            dataset_id=dataset_id,
+            mat=mat_dict,
+            fc=fc,
+            opt=opt,
+            image_data=image_data,
+        )
+        conn.execute(
+            "UPDATE datasets SET total_skus = (SELECT COUNT(*) FROM materials) WHERE id = ?",
+            (dataset_id,),
+        )
+
+    created = get_material(conn, sku)
+    assert created is not None
+    return created
+
+
+def update_material_photo_in_db(
+    conn: sqlite3.Connection, material_id: str, image_data: str
+) -> dict[str, Any]:
+    mat = get_material(conn, material_id)
+    if not mat:
+        raise LookupError(f"Material '{material_id}' no encontrado.")
+    clean = _validate_image_data(image_data)
+    with conn:
+        conn.execute(
+            "UPDATE materials SET image_data = ? WHERE material_id = ?",
+            (clean, mat["material_id"]),
+        )
+    updated = get_material(conn, mat["material_id"])
+    assert updated is not None
+    return updated
 
 
 def compute_kpis(
