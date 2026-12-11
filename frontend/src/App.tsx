@@ -734,6 +734,7 @@ export function App() {
       {showQrModal && (
         <QrLabelsModal
           materials={materials}
+          initialSelectedSku={selectedSku}
           onClose={() => setShowQrModal(false)}
         />
       )}
