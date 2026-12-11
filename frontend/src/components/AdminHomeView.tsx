@@ -168,8 +168,8 @@ export function AdminHomeView({
             </svg>
           </div>
           <div className="home-action-body">
-            <strong>Asistente IA &amp; Sobrestock</strong>
-            <span>Pregunta en lenguaje natural sobre existencias, alertas y capital inmovilizado.</span>
+            <strong>Asistente IA</strong>
+            <span>Pregunta en lenguaje natural sobre existencias, alertas y ubicaciones.</span>
           </div>
           <span className="home-action-arrow" aria-hidden="true">
             →

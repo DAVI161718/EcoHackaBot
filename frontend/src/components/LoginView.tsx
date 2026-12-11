@@ -48,7 +48,15 @@ export function LoginView({
           <div className="login-brand-hero">
             <div className="login-logo-frame">
               <img
-                src={isUserMode ? "/kronos-logo-econova.png" : "/kronos-logo-ecopetrol.png"}
+                src={
+                  isUserMode
+                    ? colorMode === "dark"
+                      ? "/kronos-logo-econova-dark.png"
+                      : "/kronos-logo-econova.png"
+                    : colorMode === "dark"
+                      ? "/kronos-logo-ecopetrol-dark.png"
+                      : "/kronos-logo-ecopetrol.png"
+                }
                 alt={
                   isUserMode
                     ? "KRONOS MRO · Red Econova"

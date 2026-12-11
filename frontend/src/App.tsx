@@ -30,6 +30,13 @@ export function App() {
   });
 
   const [activeView, setActiveView] = useState<ViewId>("home");
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("kronos_sidebar_open") !== "false";
+    } catch {
+      return true;
+    }
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [warehouse, setWarehouse] = useState<string>("ALL");
@@ -98,6 +105,18 @@ export function App() {
 
   const toggleColorMode = useCallback(() => {
     setColorMode((prev) => (prev === "dark" ? "light" : "dark"));
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("kronos_sidebar_open", String(next));
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
   }, []);
 
   const refreshDashboard = useCallback(async () => {
@@ -202,7 +221,7 @@ export function App() {
   const currency = dashboard?.dataset.currency || kpis?.currency || "COP";
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarOpen ? "" : "is-sidebar-collapsed"}`.trim()}>
       {mobileMenuOpen && (
         <div
           className="mobile-drawer-backdrop"
@@ -236,6 +255,29 @@ export function App() {
           </button>
           <button
             type="button"
+            className="rail-collapse-btn"
+            aria-label="Ocultar barra lateral"
+            title="Ocultar barra lateral"
+            onClick={toggleSidebar}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <path d="M9 3v18" />
+              <path d="m16 15-3-3 3-3" />
+            </svg>
+          </button>
+          <button
+            type="button"
             className="mobile-close-btn rail-close-floating"
             aria-label="Cerrar menú"
             onClick={() => setMobileMenuOpen(false)}
@@ -244,7 +286,15 @@ export function App() {
           </button>
           <div className="rail-hero-card">
             <img
-              src={isEconova ? "/kronos-logo-econova.png" : "/kronos-logo-ecopetrol.png"}
+              src={
+                isEconova
+                  ? colorMode === "dark"
+                    ? "/kronos-logo-econova-dark.png"
+                    : "/kronos-logo-econova.png"
+                  : colorMode === "dark"
+                    ? "/kronos-logo-ecopetrol-dark.png"
+                    : "/kronos-logo-ecopetrol.png"
+              }
               alt="Logo KRONOS MRO"
               className="rail-hero-logo"
             />
@@ -360,7 +410,7 @@ export function App() {
               <path d="M8 10h8" />
               <path d="M8 14h5" />
             </svg>
-            <span>{isAdmin ? "Asistente IA & Sobrestock" : "Asistente IA de Bodega"}</span>
+            <span>{isAdmin ? "Asistente IA" : "Asistente IA de Bodega"}</span>
           </button>
         </nav>
       </aside>
@@ -368,6 +418,54 @@ export function App() {
       <div className="workspace">
         <header className="topbar topbar-minimal">
           <div className="topbar-left">
+            <button
+              type="button"
+              className="sidebar-toggle-btn"
+              aria-label={sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"}
+              aria-expanded={sidebarOpen}
+              title={sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"}
+              onClick={toggleSidebar}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <path d="M9 3v18" />
+                {sidebarOpen ? <path d="m16 15-3-3 3-3" /> : <path d="m14 9 3 3-3 3" />}
+              </svg>
+            </button>
+            {!sidebarOpen && (
+              <button
+                type="button"
+                className="topbar-back-btn"
+                aria-label="Volver al Login"
+                title="Volver al Login"
+                onClick={() => void handleLogout()}
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M19 12H5" />
+                  <path d="m12 19-7-7 7-7" />
+                </svg>
+              </button>
+            )}
             <button
               type="button"
               className="mobile-back-btn"

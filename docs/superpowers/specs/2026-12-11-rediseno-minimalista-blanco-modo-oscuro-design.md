@@ -28,10 +28,13 @@
 - `frontend/src/components/PartInspector.tsx`, `SyntetosBoylanChart.tsx`, `BenchmarkView.tsx`, `DatasetUploadModal.tsx`, `TelegramConfigModal.tsx`, `WarehouseView.tsx`: migración de hexadecimales fijos a variables CSS para soporte completo en modo oscuro (y `onJumpToWarehouse` opcional en `PartInspector` para uso en modal).
 - `frontend/src/components/AdminHomeView.tsx`: dashboard inicial de bienvenida para `admin` con resumen interactivo (Total, Críticos, Preventivos, Sobrestock), accesos rápidos a **Bodega · Materiales** y **Asistente IA**, y lista de atención prioritaria.
 - `frontend/src/components/AdminMaterialsView.tsx`: vista minimalista de **Bodega · Materiales** para `admin` con tabla única, buscador/filtros discretos y modal de detalle bajo demanda al hacer clic en una fila (reemplaza al antiguo Panel del Planificador).
-- `frontend/src/App.tsx`: menú lateral depurado con logo transparente sin recuadro blanco, flecha `←` en esquina superior izquierda para volver al Login, solo 3 enlaces principales para `admin` (`Inicio`, `Bodega · Materiales`, `Asistente IA & Sobrestock`) y 2 para `usuario`, sin botones utilitarios ni bloque inferior de dataset/motor; topbar minimalista con saludo `"Bienvenido, [Usuario]"` + avatar circular + `ThemeToggle`.
+- `scripts/process_logos.py` + `frontend/public/kronos-logo-*-dark.png`: recorte limpio con *color unmixing* desde `New_logo.jpeg` eliminando huecos blancos (entre piernas de la mascota, sombra de botas, interior del cronómetro y letras `KRONOS` / `MRO`), más variantes nativas `-dark.png` para modo oscuro.
+- `vercel.json`, `frontend/vite.config.ts`, `frontend/index.html`, `frontend/src/components/ErrorBoundary.tsx`, `frontend/src/main.tsx`, `frontend/src/api.ts`: corrección de pantalla blanca en Edge (`Cache-Control: no-cache` en `/` e `/index.html`, build `target: ["es2020", "edge88", ...]`, recuperación automática ante chunks obsoletos, `ErrorBoundary` global y timeout `15s` en `fetch`).
+- `frontend/src/components/AssistantOverstockView.tsx`: removido el panel **Top Capital Inmovilizado (Sobrestock)**; vista centrada de **Asistente IA**.
+- `frontend/src/App.tsx`, `frontend/src/components/LoginView.tsx`, `frontend/src/styles.css`: menú lateral desplegable/colapsable en escritorio y móvil (`sidebarOpen` en `localStorage`), selector de logos claro/oscuro y botón flecha `←` visible incluso con la barra colapsada.
 
 ## Verificaciones
 
 - `cd frontend; npx.cmd tsc --noEmit; npm.cmd run build`: exit code 0, bundle generado en `frontend/dist/`.
 - `.\.venv\Scripts\pytest.exe backend\tests -c backend\pytest.ini -v`: 23/23 pruebas pasaron.
-- `impeccable.cmd detect --json frontend/src/styles.css frontend/src/App.tsx frontend/src/components/AdminHomeView.tsx`: `[]` (0 hallazgos).
+- `impeccable.cmd detect --json frontend/src/styles.css frontend/src/App.tsx frontend/src/components/AssistantOverstockView.tsx frontend/src/components/ErrorBoundary.tsx`: `[]` (0 hallazgos).

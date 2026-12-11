@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  fetchAssistantStatus,
-  fetchOverstock,
-  formatMoney,
-  queryAssistant,
-} from "../api";
-import type { AssistantHistoryMessage, MaterialSummary, UserRole } from "../types";
+import { fetchAssistantStatus, queryAssistant } from "../api";
+import type { AssistantHistoryMessage, UserRole } from "../types";
 
 interface ChatMessage {
   id: number;
@@ -28,12 +23,11 @@ const INITIAL_PROMPTS = [
   "Hola, ¿cómo va la bodega hoy?",
   "¿Qué repuestos están críticos o sin stock?",
   "¿Cómo van las entregas de proveedores y planes D/E?",
-  "¿Qué materiales tienen sobrestock e inmovilizan capital?",
+  "¿Dónde está ubicado el repuesto más crítico?",
 ];
 
 export function AssistantOverstockView({
   warehouse,
-  currency = "COP",
   userRole = "admin",
   onJumpToSku,
 }: AssistantOverstockViewProps) {
@@ -42,18 +36,16 @@ export function AssistantOverstockView({
       id: 1,
       role: "ai",
       author: "Asistente Repuestos IA",
-      text: "¡Hola! Soy tu asistente local conectado en vivo al inventario SQLite de la bodega. Salúdame o pregúntame cómo va la bodega, alertas recientes, ubicaciones, entregas de proveedores o sobrestock.",
+      text: "¡Hola! Soy tu asistente local conectado en vivo al inventario de la bodega. Pregúntame cómo va la bodega, alertas recientes, ubicaciones o entregas de proveedores.",
       bullets: [
-        "Prueba escribir: 'Hola', '¿Cómo va la bodega hoy?' o '¿Cómo están los repuestos clase B?'",
-        "También recuerda contexto: puedes preguntar por un SKU y luego decir '¿y por qué recomiendas pedirlo?'",
+        "Prueba escribir: 'Hola', '¿Cómo va la bodega hoy?' o '¿Qué materiales están críticos?'",
+        "También recuerda contexto: puedes preguntar por un SKU y luego pedir más detalles.",
       ],
     },
   ]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [engineLabel, setEngineLabel] = useState("IA Local KRONOS · SQLite en vivo");
-  const [overstockItems, setOverstockItems] = useState<MaterialSummary[]>([]);
-  const [totalImmCop, setTotalImmCop] = useState(0);
   const threadRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -65,18 +57,6 @@ export function AssistantOverstockView({
         // fallback al texto por defecto
       });
   }, []);
-
-  useEffect(() => {
-    fetchOverstock(warehouse)
-      .then((res) => {
-        setOverstockItems(res.items);
-        setTotalImmCop(res.total_immobilized_cop);
-      })
-      .catch(() => {
-        setOverstockItems([]);
-        setTotalImmCop(0);
-      });
-  }, [warehouse]);
 
   useEffect(() => {
     if (threadRef.current) {
@@ -146,15 +126,14 @@ export function AssistantOverstockView({
     <main className="view-container">
       <div className="page-head">
         <div>
-          <h1>Asistente IA de Bodega &amp; Control de Sobrestock</h1>
+          <h1>Asistente IA</h1>
           <p className="page-sub">
-            IA conversacional local conectada al inventario SQLite para consultar el estado de la bodega, alertas,
-            ubicaciones y capital inmovilizado.
+            Consulta en lenguaje natural el estado de la bodega, alertas, ubicaciones y stock.
           </p>
         </div>
       </div>
 
-      <div className="assistant-grid">
+      <div className="assistant-single">
         <section className="panel chat-panel">
           <div className="panel-header">
             <h2>Consulta directa al inventario</h2>
@@ -239,72 +218,6 @@ export function AssistantOverstockView({
               {sending ? "Consultando..." : "Consultar"}
             </button>
           </form>
-        </section>
-
-        <section className="panel overstock-panel">
-          <div className="panel-header">
-            <h2>Top Capital Inmovilizado (Sobrestock)</h2>
-            <span className="status-badge badge-info">
-              {formatMoney(totalImmCop, currency)} {currency} liberables
-            </span>
-          </div>
-
-          <div className="overstock-list">
-            {overstockItems.length === 0 ? (
-              <p className="panel-meta" style={{ padding: "18px 0" }}>
-                No se detectan materiales con sobrestock crítico en la bodega seleccionada.
-              </p>
-            ) : (
-              overstockItems.map((item) => {
-                const ratio = Math.min(
-                  100,
-                  Math.round(
-                    (item.stock_actual / Math.max(item.max_optimal_stock * 2, 1)) * 100
-                  )
-                );
-                return (
-                  <article key={item.material_id} className="overstock-item">
-                    <div className="over-top">
-                      <div>
-                        <span className="mono-tag">{item.material_id}</span>
-                        <h3>{item.nombre}</h3>
-                        <span className="over-loc">
-                          {item.bodega} · {item.ubicacion}
-                        </span>
-                      </div>
-                      <strong className="over-money">
-                        {formatMoney(item.immobilized_capital, currency)} {currency}
-                      </strong>
-                    </div>
-                    <div className="over-bar-wrap">
-                      <span>
-                        Stock: {item.stock_actual} {item.unidad_medida} vs Máximo óptimo:{" "}
-                        {item.max_optimal_stock} {item.unidad_medida} (exceso: {item.excess_units})
-                      </span>
-                      <div className="over-bar">
-                        <div className="over-fill" style={{ width: `${ratio}%` }} />
-                      </div>
-                    </div>
-                    <div className="over-foot">
-                      <span>
-                        {item.days_since_last_consumption >= 180
-                          ? `Sin consumo hace ${item.days_since_last_consumption} días`
-                          : `Cobertura > ${Math.round(item.days_of_coverage / 365)} años`}{" "}
-                        · Ahorro 22%: {formatMoney(item.annual_holding_cost_saved || item.immobilized_capital * 0.22, currency)}/año
-                      </span>
-                      <button
-                        type="button"
-                        className="sku-chip-btn"
-                        onClick={() => onJumpToSku(item.material_id)}
-                      >
-                        {userRole === "warehouse" ? "Ubicar en Bodega →" : "Pausar compras / Inspeccionar →"}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })
-            )}
-          </div>
         </section>
       </div>
     </main>
