@@ -19,6 +19,7 @@ from app.db import (
     forecast_result_from_material,
     get_active_dataset,
     get_connection,
+    get_db_path,
     get_material,
     ingest_dataset_into_db,
     init_db,
@@ -74,6 +75,7 @@ from app.services.auth import (
     get_user_by_token,
     revoke_token,
 )
+from app.services.blob_sync import push_db_to_blob
 from app.services.data_loader import inspect_uploaded_files, parse_and_build_dataset
 from app.services.exporter import export_purchase_orders_csv, export_purchase_orders_xlsx
 from app.services.fontumi import (
@@ -135,7 +137,7 @@ def load_demo_dataset_if_needed(
             materials, series_map, warnings = parse_and_build_dataset(
                 official_xlsx.read_bytes(), official_xlsx.name
             )
-            return ingest_dataset_into_db(
+            res = ingest_dataset_into_db(
                 conn,
                 dataset_name="Base Oficial Ecopetrol · Reto Bodegas (100 SKUs · A/B/C/D/E)",
                 source_type="official",
@@ -143,6 +145,8 @@ def load_demo_dataset_if_needed(
                 consumptions_by_sku=series_map,
                 warnings=warnings,
             )
+            push_db_to_blob(get_db_path())
+            return res
 
         cat_csv = DATA_DIR / "demo_ecopetrol_catalogo.csv"
         cons_csv = DATA_DIR / "demo_ecopetrol_consumos.csv"
@@ -159,7 +163,7 @@ def load_demo_dataset_if_needed(
             cons_bytes,
             cons_csv.name if cons_csv.exists() else None,
         )
-        return ingest_dataset_into_db(
+        res = ingest_dataset_into_db(
             conn,
             dataset_name="Dataset Demostrativo Ecopetrol (24 SKUs · 3 Bodegas)",
             source_type="demo",
@@ -167,6 +171,8 @@ def load_demo_dataset_if_needed(
             consumptions_by_sku=series_map,
             warnings=warnings,
         )
+        push_db_to_blob(get_db_path())
+        return res
     finally:
         conn.close()
 
@@ -216,6 +222,33 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+_READONLY_POST_PATHS = {
+    "/api/auth/login",
+    "/api/auth/logout",
+    "/api/assistant/query",
+    "/api/what-if",
+    "/api/graph/what-if",
+    "/api/graph/simulate-failure",
+    "/api/telegram/detect-chat",
+    "/api/telegram/test",
+    "/api/fontumi/call",
+    "/api/dataset/inspect",
+}
+
+
+@app.middleware("http")
+async def sync_vercel_blob_after_write(request: Request, call_next):
+    response = await call_next(request)
+    if (
+        request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and response.status_code < 400
+        and request.url.path.startswith("/api/")
+        and request.url.path not in _READONLY_POST_PATHS
+    ):
+        push_db_to_blob(get_db_path())
+    return response
 
 
 @app.post("/api/auth/login", response_model=LoginResponse)

@@ -4767,3 +4767,170 @@ h3 {
     height: 360px;
   }
 }
+
+/* Organización Bodega y Cámara QR */
+.wh-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wh-section-kicker {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  margin-bottom: 10px;
+}
+
+.wh-camera-drawer #qr-reader-region {
+  width: 100%;
+  max-width: 360px;
+  min-height: 240px;
+  margin: 0 auto;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #0d0f12;
+}
+
+.wh-camera-drawer #qr-reader-region video {
+  width: 100% !important;
+  border-radius: var(--radius-sm);
+}
+
+/* Wizard Paso a Paso · Nuevo Producto */
+.wizard-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wizard-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--ink-3);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.wizard-step.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink-1);
+}
+
+.wizard-step.is-done {
+  border-color: var(--ok-border);
+  color: var(--ok-ink);
+}
+
+.wizard-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wizard-step.is-active .wizard-step-num {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.wizard-step-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wizard-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wizard-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wizard-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wizard-class-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.wizard-class-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.wizard-class-card strong {
+  font-size: 12px;
+  color: var(--ink-1);
+}
+
+.wizard-class-card span {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.wizard-class-card.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.wizard-summary-box {
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 720px) {
+  .wizard-stepper,
+  .wizard-grid-2,
+  .wizard-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}

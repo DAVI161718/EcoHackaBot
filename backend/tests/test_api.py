@@ -770,3 +770,88 @@ def test_operational_graph_whatif_cascade_and_audit(client: TestClient):
     )
     assert aud.status_code == 200
     assert aud.json()["sim_id"] >= 1
+
+
+def test_shared_db_across_roles_and_blob_sync(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    from app.services import blob_sync
+
+    # Bodeguero crea producto y el Admin lo ve de inmediato en la misma base compartida
+    usr = client.post("/api/auth/login", json={"username": "usuario", "password": "12345678"})
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    usr_h = {"Authorization": f"Bearer {usr.json()['token']}"}
+    adm_h = {"Authorization": f"Bearer {adm.json()['token']}"}
+
+    created = client.post(
+        "/api/materials",
+        headers=usr_h,
+        json={
+            "material_id": "MAT-SYNC-901",
+            "nombre": "Pimpina Aceite Lubricante 20L",
+            "categoria": "Lubricantes y Aceites",
+            "unidad_medida": "LT",
+            "bodega": "Bodega Central",
+            "ubicacion": "PAS-A · FIL-01 · EST-01",
+            "ecopetrol_class": "B",
+            "tipo_codigo": "Nuevo",
+            "cantidad_instalada": 10,
+            "stock_actual": 2,
+            "lead_time_dias": 15,
+            "costo_unitario": 350000,
+        },
+    )
+    assert created.status_code == 200
+
+    dash_adm = client.get("/api/dashboard", headers=adm_h)
+    assert dash_adm.status_code == 200
+    ids = {m["material_id"] for m in dash_adm.json()["materials"]}
+    assert "MAT-SYNC-901" in ids
+
+    # Verificar helpers de URL Blob privada
+    assert (
+        blob_sync._private_blob_url("vercel_blob_rw_store6p4hrbngtdmrn3cl_secret123")
+        == "https://store6p4hrbngtdmrn3cl.private.blob.vercel-storage.com/kronos-repuestos.db"
+    )
+    db_file = tmp_path / "sync_test.db"
+    import sqlite3 as _sq
+
+    c = _sq.connect(str(db_file))
+    c.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+    c.commit()
+    c.close()
+
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_storeabc123_secret")
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(blob_sync, "_LAST_ETAG", "")
+    monkeypatch.setattr(blob_sync, "_LAST_PULL_TS", 0.0)
+
+    uploaded_bytes: list[bytes] = []
+
+    class _FakeResp:
+        def __init__(self, content: bytes = b"", etag: str = '"etag1"'):
+            self._content = content
+            self.headers = {"ETag": etag}
+
+        def read(self):
+            return self._content
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=8.0):
+        if req.get_method() == "PUT":
+            uploaded_bytes.append(req.data)
+            return _FakeResp()
+        return _FakeResp(content=uploaded_bytes[-1], etag='"etag1"')
+
+    monkeypatch.setattr(blob_sync.urlrequest, "urlopen", _fake_urlopen)
+    assert blob_sync.push_db_to_blob(db_file) is True
+    assert len(uploaded_bytes) == 1
+    db_file.unlink()
+    assert blob_sync.pull_db_from_blob(db_file, force=True) is True
+    assert db_file.exists()

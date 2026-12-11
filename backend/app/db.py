@@ -11,6 +11,7 @@ import sqlite3
 from typing import Any, Literal
 
 from app.services.auth import ensure_sessions_table
+from app.services.blob_sync import pull_db_from_blob
 from app.services.data_loader import parse_location_components
 from app.services.forecasting import ForecastResult, run_forecast_and_backtest
 from app.services.optimizer import assign_abc_classes, optimize_material
@@ -27,9 +28,11 @@ def get_db_path() -> Path:
     return DEFAULT_DB_PATH
 
 
-def get_connection() -> sqlite3.Connection:
+def get_connection(sync: bool = True) -> sqlite3.Connection:
     db_path = get_db_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    if sync:
+        pull_db_from_blob(db_path)
     conn = sqlite3.connect(str(db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn

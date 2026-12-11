@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 import QRCode from "qrcode";
 import { fetchMovementImpact, postMovement, updateMaterialPhoto } from "../api";
@@ -15,6 +15,31 @@ interface WarehouseViewProps {
   onOpenQrLabels: () => void;
   onOpenCreateModal: () => void;
   onPhotoUpdated: () => void;
+}
+
+function extractSkuFromQrText(rawText: string): string {
+  const clean = rawText.trim();
+  if (!clean) return "";
+  try {
+    const parsed = JSON.parse(clean) as { sku?: string; material_id?: string; id?: string };
+    if (parsed.material_id || parsed.sku || parsed.id) {
+      return String(parsed.material_id || parsed.sku || parsed.id).trim();
+    }
+  } catch {
+    // Texto plano o URL
+  }
+  try {
+    if (clean.startsWith("http://") || clean.startsWith("https://")) {
+      const url = new URL(clean);
+      const qp = url.searchParams.get("sku") || url.searchParams.get("material_id");
+      if (qp) return qp.trim();
+      const seg = url.pathname.split("/").filter(Boolean).pop();
+      if (seg) return seg.trim();
+    }
+  } catch {
+    // No es URL válida
+  }
+  return clean;
 }
 
 export function WarehouseView({
@@ -35,6 +60,7 @@ export function WarehouseView({
 
   const [searchText, setSearchText] = useState("");
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStatus, setCameraStatus] = useState<string>("");
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [qrScanNotice, setQrScanNotice] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
@@ -43,6 +69,8 @@ export function WarehouseView({
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const materialsRef = useRef<MaterialSummary[]>(materials);
+  materialsRef.current = materials;
 
   const part =
     materials.find((m) => m.material_id === selectedSku) || materials[0] || null;
@@ -91,88 +119,179 @@ export function WarehouseView({
     };
   }, [part?.material_id, part?.stock_actual, mode, qty]);
 
-  const stopCamera = async () => {
-    if (scannerRef.current) {
+  const stopScannerInstance = useCallback(async () => {
+    const inst = scannerRef.current;
+    scannerRef.current = null;
+    if (inst) {
       try {
-        if (scannerRef.current.isScanning) {
-          await scannerRef.current.stop();
+        if (inst.isScanning) {
+          await inst.stop();
         }
-        scannerRef.current.clear();
       } catch {
-        // ignore stop errors
+        // ignore stop error
       }
-      scannerRef.current = null;
+      try {
+        inst.clear();
+      } catch {
+        // ignore clear error
+      }
     }
-    setCameraActive(false);
-  };
-
-  useEffect(() => {
-    return () => {
-      void stopCamera();
-    };
   }, []);
 
-  const handleDetectedQr = (decodedText: string) => {
-    const clean = decodedText.trim();
-    let candidate = clean;
-    try {
-      const parsed = JSON.parse(clean) as { sku?: string; material_id?: string };
-      candidate = parsed.material_id || parsed.sku || clean;
-    } catch {
-      // plain SKU text
-    }
-    const found = materials.find(
-      (m) => m.material_id.toUpperCase() === candidate.toUpperCase()
-    );
-    if (found) {
-      onSelectSku(found.material_id);
-      setQty(1);
-      setSearchText("");
-      setCameraError(null);
-      setQrScanNotice(`QR detectado: ${found.material_id} — ${found.nombre}`);
-      void stopCamera();
-    } else {
-      setCameraError(
-        `QR leído ("${candidate}"), pero no corresponde a un producto en la base de datos.`
-      );
-    }
-  };
+  const handleDetectedQr = useCallback(
+    (decodedText: string) => {
+      const candidate = extractSkuFromQrText(decodedText);
+      const currentList = materialsRef.current;
+      const found =
+        currentList.find(
+          (m) => m.material_id.toUpperCase() === candidate.toUpperCase()
+        ) ||
+        currentList.find((m) =>
+          candidate.toUpperCase().includes(m.material_id.toUpperCase())
+        );
 
-  const startCamera = async () => {
-    setCameraError(null);
-    setQrScanNotice(null);
-    try {
-      const scanner = new Html5Qrcode("qr-reader-region");
-      scannerRef.current = scanner;
-      setCameraActive(true);
-      await scanner.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
-        (decoded) => handleDetectedQr(decoded),
-        () => {
-          // ignore frame decode misses
-        }
-      );
-    } catch (err) {
-      setCameraActive(false);
-      scannerRef.current = null;
-      const msg = err instanceof Error ? err.message : String(err);
-      setCameraError(
-        `No se pudo iniciar la cámara web (${msg}). Puedes escanear una foto QR o buscar el producto manualmente.`
-      );
+      if (found) {
+        onSelectSku(found.material_id);
+        setQty(1);
+        setSearchText("");
+        setCameraError(null);
+        setQrScanNotice(`QR escaneado: ${found.material_id} — ${found.nombre}`);
+        setCameraActive(false);
+      } else {
+        setCameraError(
+          `QR leído ("${candidate}"), pero no coincide con ningún producto en la base de datos.`
+        );
+      }
+    },
+    [onSelectSku]
+  );
+
+  // Inicia la cámara SOLO después de que React haya montado #qr-reader-region en el DOM
+  useEffect(() => {
+    if (!cameraActive) {
+      void stopScannerInstance();
+      return;
     }
-  };
+
+    let cancelled = false;
+
+    const bootCamera = async () => {
+      setCameraError(null);
+      setCameraStatus("Iniciando cámara...");
+
+      if (!window.isSecureContext) {
+        setCameraError(
+          "El navegador bloquea la cámara fuera de HTTPS o localhost. Puedes usar 'Subir imagen QR' o buscar por código."
+        );
+        setCameraActive(false);
+        return;
+      }
+
+      // Esperar un frame para asegurar layout de #qr-reader-region
+      await new Promise((r) => window.requestAnimationFrame(() => r(undefined)));
+      if (cancelled) return;
+
+      const hostEl = document.getElementById("qr-reader-region");
+      if (!hostEl) {
+        setCameraError("No se pudo preparar el visor de cámara en pantalla.");
+        setCameraActive(false);
+        return;
+      }
+
+      const scanner = new Html5Qrcode("qr-reader-region", false);
+      scannerRef.current = scanner;
+
+      const config = {
+        fps: 10,
+        qrbox: (viewW: number, viewH: number) => {
+          const edge = Math.max(150, Math.min(240, Math.floor(Math.min(viewW, viewH) * 0.72)));
+          return { width: edge, height: edge };
+        },
+      };
+
+      try {
+        await scanner.start(
+          { facingMode: "environment" },
+          config,
+          (decoded) => handleDetectedQr(decoded),
+          () => {}
+        );
+        if (!cancelled) setCameraStatus("Cámara activa · Apunta al código QR");
+      } catch {
+        // Fallback para laptops o PCs donde facingMode: environment no existe
+        try {
+          const cams = await Html5Qrcode.getCameras();
+          if (!cams || cams.length === 0) {
+            throw new Error("No se detectaron cámaras disponibles en este dispositivo.");
+          }
+          const preferred =
+            cams.find((c) => /back|rear|environment|trasera/i.test(c.label)) ||
+            cams[0];
+          await scanner.start(
+            preferred.id,
+            config,
+            (decoded) => handleDetectedQr(decoded),
+            () => {}
+          );
+          if (!cancelled) setCameraStatus(`Cámara activa (${preferred.label || "Webcam"})`);
+        } catch (err2) {
+          if (!cancelled) {
+            const msg = err2 instanceof Error ? err2.message : String(err2);
+            setCameraError(
+              `No se pudo abrir la cámara (${msg}). Revisa permisos del navegador o usa 'Subir imagen QR'.`
+            );
+            setCameraActive(false);
+          }
+        }
+      }
+    };
+
+    void bootCamera();
+    return () => {
+      cancelled = true;
+      void stopScannerInstance();
+    };
+  }, [cameraActive, handleDetectedQr, stopScannerInstance]);
 
   const handleScanImageFile = async (file: File) => {
     setCameraError(null);
     setQrScanNotice(null);
+    let scanner: Html5Qrcode | null = null;
     try {
-      const scanner = new Html5Qrcode("qr-file-temp");
+      scanner = new Html5Qrcode("qr-file-temp", false);
       const decoded = await scanner.scanFile(file, false);
-      scanner.clear();
       handleDetectedQr(decoded);
+      return;
     } catch {
+      // Fallback nativo BarcodeDetector (Chrome/Edge) si existe
+      try {
+        const BD = (window as unknown as {
+          BarcodeDetector?: new (opts: { formats: string[] }) => {
+            detect: (img: ImageBitmap) => Promise<Array<{ rawValue?: string }>>;
+          };
+        }).BarcodeDetector;
+        if (BD) {
+          const bmp = await createImageBitmap(file);
+          const detector = new BD({ formats: ["qr_code"] });
+          const results = await detector.detect(bmp);
+          bmp.close();
+          if (results.length > 0 && results[0].rawValue) {
+            handleDetectedQr(results[0].rawValue);
+            return;
+          }
+        }
+      } catch {
+        // continuar al mensaje de error
+      }
       setCameraError("No se detectó un código QR válido en la imagen seleccionada.");
+    } finally {
+      if (scanner) {
+        try {
+          scanner.clear();
+        } catch {
+          // ignore cleanup error
+        }
+      }
     }
   };
 
@@ -245,34 +364,37 @@ export function WarehouseView({
         <div>
           <h1>Entradas y Salidas de Bodega</h1>
           <p className="page-sub">
-            Escanea el código QR o busca el producto por nombre/código para registrar la cantidad a{" "}
-            {mode === "out" ? "retirar" : "ingresar"}.
+            Escanea el QR o busca un producto para registrar su{" "}
+            {mode === "out" ? "salida de estantería" : "entrada a inventario"}.
           </p>
         </div>
-        <div className="mode-switch" role="group" aria-label="Acciones de bodega">
+        <div className="wh-head-actions">
           <button type="button" className="btn-primary" onClick={onOpenCreateModal}>
             + Nuevo producto
           </button>
-          <button
-            className={`pill ${mode === "out" ? "is-active" : ""}`}
-            onClick={() => setMode("out")}
-            type="button"
-          >
-            Salida (-)
-          </button>
-          <button
-            className={`pill ${mode === "in" ? "is-active" : ""}`}
-            onClick={() => setMode("in")}
-            type="button"
-          >
-            Entrada (+)
-          </button>
+          <div className="mode-switch" role="group" aria-label="Tipo de movimiento">
+            <button
+              className={`mode-btn ${mode === "out" ? "is-active" : ""}`}
+              onClick={() => setMode("out")}
+              type="button"
+            >
+              Salida (-)
+            </button>
+            <button
+              className={`mode-btn ${mode === "in" ? "is-active" : ""}`}
+              onClick={() => setMode("in")}
+              type="button"
+            >
+              Entrada (+)
+            </button>
+          </div>
         </div>
       </div>
 
       <section className="panel warehouse-single-panel" aria-label="Registro de movimiento de bodega">
-        {/* Paso 1: Buscar producto o escanear QR */}
+        {/* Sección 1: Ubicar material */}
         <div className="wh-lookup-block">
+          <div className="wh-section-kicker">1. Ubicar material (Buscador o Código QR)</div>
           <div className="wh-lookup-row">
             <div className="search-field wh-search-input">
               <svg
@@ -294,29 +416,19 @@ export function WarehouseView({
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Buscar producto por código SKU, nombre, categoría o ubicación..."
+                placeholder="Buscar por código SKU, nombre, categoría o ubicación..."
                 aria-label="Buscar producto en la base de datos"
               />
             </div>
 
             <div className="wh-qr-actions">
-              {!cameraActive ? (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => void startCamera()}
-                >
-                  Escanear QR
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => void stopCamera()}
-                >
-                  Cerrar cámara
-                </button>
-              )}
+              <button
+                type="button"
+                className={cameraActive ? "btn-primary" : "btn-secondary"}
+                onClick={() => setCameraActive((v) => !v)}
+              >
+                {cameraActive ? "Cerrar cámara" : "Escanear QR"}
+              </button>
               <button
                 type="button"
                 className="btn-secondary"
@@ -397,7 +509,7 @@ export function WarehouseView({
             <div className="wh-camera-drawer">
               <div id="qr-reader-region" />
               <span className="panel-meta">
-                Apunta la cámara al código QR de la etiqueta del repuesto.
+                {cameraStatus || "Apunta la cámara al código QR del repuesto."}
               </span>
             </div>
           )}
@@ -406,8 +518,11 @@ export function WarehouseView({
           {cameraError && <div className="impact-alert is-warning">{cameraError}</div>}
         </div>
 
-        {/* Paso 2: Ficha del producto seleccionado + Cantidad y Confirmación */}
+        {/* Sección 2: Ficha del producto y registro */}
         <div className="wh-selected-card">
+          <div className="wh-section-kicker">
+            2. Detalle del producto y cantidad a {mode === "out" ? "retirar" : "ingresar"}
+          </div>
           <div className="wh-selected-head">
             <div className="wh-selected-identity">
               {part.image_data && (

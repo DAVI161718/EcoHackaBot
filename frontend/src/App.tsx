@@ -166,8 +166,11 @@ export function App() {
       theme: session.theme,
     };
     setUser(profile);
-    setActiveView(profile.role === "admin" ? "home" : "warehouse");
+    setWarehouse("ALL");
+    setCategoryFilter("ALL");
     setStatusFilter("all");
+    setSearchQuery("");
+    setActiveView(profile.role === "admin" ? "home" : "warehouse");
     notify(`Sesión iniciada como ${profile.display_name}`);
   };
 
@@ -175,6 +178,10 @@ export function App() {
     await logout();
     setUser(null);
     setDashboard(null);
+    setWarehouse("ALL");
+    setCategoryFilter("ALL");
+    setStatusFilter("all");
+    setSearchQuery("");
     setMobileMenuOpen(false);
   };
 
