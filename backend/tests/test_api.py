@@ -702,3 +702,71 @@ def test_fontumi_mcp_calls_and_kronos_mcp_endpoint(
     )
     assert crit_mcp.status_code == 200
     assert crit_mcp.json()["result"]["isError"] is False
+
+
+def test_operational_graph_whatif_cascade_and_audit(client: TestClient):
+    g = client.get("/api/graph")
+    assert g.status_code == 200
+    gd = g.json()
+    assert gd["compute_ms"] < 500
+    layers = {n["layer"] for n in gd["nodes"]}
+    assert {"PROCESO", "MAQUINA", "CATEGORIA", "SKU", "ABASTECIMIENTO"}.issubset(layers)
+    assert gd["environment"]["electricity_tariff_cop_kwh"] == 857
+    assert gd["local_suppliers_count"] >= 15
+    assert len(gd["top_skus"]) > 0
+    top0 = gd["top_skus"][0]
+    assert 0 <= top0["irc_score"] <= 100
+    assert top0["rao_asimetria"] > 0
+    assert "prob_quiebre_pct" in top0["xai_breakdown"]
+
+    # Simulador What-If con presupuesto limitado y retraso DIAN
+    wi = client.post(
+        "/api/graph/what-if",
+        json={
+            "delay_days": 20,
+            "budget_cap": 300000000,
+            "corrosivity_index": 0.40,
+            "service_level_target": 0.99,
+            "warehouse": "ALL",
+            "process_filter": "ALL",
+        },
+    )
+    assert wi.status_code == 200
+    wid = wi.json()
+    assert wid["compute_ms"] < 500
+    assert wid["deltas"]["avg_lead_time_dias"] >= 20
+    assert wid["deltas"]["budget_used_cop"] <= 300000000 + 1
+
+    # Cascada N+1: falla en P-201A degrada Crudo manteniendo respaldo P-201B
+    cf_maq = client.post("/api/graph/simulate-failure", json={"node_id": "MAQ_P201A"})
+    assert cf_maq.status_code == 200
+    cf_m = cf_maq.json()
+    assert cf_m["node_states"]["MAQ_P201A"] == "FALLA"
+    assert cf_m["node_states"]["PROC_CRUDO"] == "DEGRADADO"
+    assert cf_m["loss_per_hour_cop"] > 0
+
+    # Cascada desde SKU
+    first_sku_node = f"SKU_{top0['material_id']}"
+    cf_sku = client.post("/api/graph/simulate-failure", json={"node_id": first_sku_node})
+    assert cf_sku.status_code == 200
+    assert len(cf_sku.json()["domino_steps"]) >= 1
+    assert cf_sku.json()["horizon_comparison"]["import_loss_cop"] >= cf_sku.json()["horizon_comparison"]["sto_loss_cop"]
+
+    # Auditoría Human-in-the-Loop
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    usr = client.post("/api/auth/login", json={"username": "usuario", "password": "12345678"})
+    assert (
+        client.post(
+            "/api/graph/audit-decision",
+            headers={"Authorization": f"Bearer {usr.json()['token']}"},
+            json={"scenario_type": "WHAT_IF", "human_decision": "NO_AUTORIZADO"},
+        ).status_code
+        == 403
+    )
+    aud = client.post(
+        "/api/graph/audit-decision",
+        headers={"Authorization": f"Bearer {adm.json()['token']}"},
+        json={"scenario_type": "FALLA_CASCADA", "responsible_user": "Planificador", "human_decision": "EJECUTAR_STO"},
+    )
+    assert aud.status_code == 200
+    assert aud.json()["sim_id"] >= 1

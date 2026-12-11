@@ -186,6 +186,105 @@ def init_db(conn: sqlite3.Connection) -> None:
             acknowledged INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS part_taxonomy_catalog (
+            sku_id TEXT PRIMARY KEY,
+            categoria_funcional TEXT NOT NULL,
+            subcategoria TEXT NOT NULL,
+            especificaciones_nlp_json TEXT NOT NULL DEFAULT '{}',
+            funcion_fisica TEXT NOT NULL,
+            modo_falla_principal TEXT NOT NULL,
+            importancia_flujo TEXT NOT NULL,
+            origen_abastecimiento TEXT NOT NULL,
+            etiqueta_transicion_energetica TEXT NOT NULL DEFAULT 'ESTANDAR',
+            exposicion_c5m TEXT NOT NULL DEFAULT 'ALTA_COSTA_MAMONAL',
+            local_sourcing_score REAL NOT NULL DEFAULT 0.0
+        );
+
+        CREATE TABLE IF NOT EXISTS assets_machines (
+            asset_id TEXT PRIMARY KEY,
+            tag_equipo TEXT NOT NULL,
+            nombre_equipo TEXT NOT NULL,
+            unidad_proceso TEXT NOT NULL,
+            familia_equipo TEXT NOT NULL,
+            criticidad_ram TEXT NOT NULL,
+            costo_parada_hora_cop REAL NOT NULL,
+            consumo_kw REAL NOT NULL DEFAULT 150.0,
+            mtbf_nominal_horas INTEGER NOT NULL DEFAULT 6000,
+            factor_sobrecarga REAL NOT NULL DEFAULT 1.0,
+            factor_transicion_energetica REAL NOT NULL DEFAULT 1.0,
+            fecha_ultimo_mant TEXT NOT NULL DEFAULT '',
+            horas_operacion_desde_mant INTEGER NOT NULL DEFAULT 2400,
+            costo_base_pm_cop REAL NOT NULL DEFAULT 12000000.0,
+            costo_mano_obra_mes_cop REAL NOT NULL DEFAULT 8500000.0
+        );
+
+        CREATE TABLE IF NOT EXISTS asset_dependencies (
+            dep_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            origen_tipo TEXT NOT NULL,
+            origen_id TEXT NOT NULL,
+            destino_tipo TEXT NOT NULL,
+            destino_id TEXT NOT NULL,
+            tipo_enlace TEXT NOT NULL,
+            factor_degradacion_pct REAL NOT NULL DEFAULT 0.0,
+            descripcion_flujo TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS part_asset_links (
+            link_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sku_id TEXT NOT NULL,
+            asset_id TEXT NOT NULL,
+            cantidad_instalada INTEGER NOT NULL DEFAULT 1,
+            detiene_equipo INTEGER NOT NULL DEFAULT 1,
+            dias_reparacion_instalacion INTEGER NOT NULL DEFAULT 2,
+            rol_en_maquina TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS maintenance_schedules (
+            sched_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            asset_id TEXT NOT NULL,
+            tipo_orden TEXT NOT NULL DEFAULT 'PM02',
+            fecha_programada_sap TEXT NOT NULL DEFAULT '',
+            fecha_sugerida_ia TEXT NOT NULL DEFAULT '',
+            duracion_horas INTEGER NOT NULL DEFAULT 24,
+            costo_estimado_cop REAL NOT NULL DEFAULT 0.0,
+            costo_atraso_30d_cop REAL NOT NULL DEFAULT 0.0,
+            repuestos_requeridos_json TEXT NOT NULL DEFAULT '[]',
+            estado TEXT NOT NULL DEFAULT 'AL_DIA'
+        );
+
+        CREATE TABLE IF NOT EXISTS local_suppliers_mamonal (
+            supplier_id TEXT PRIMARY KEY,
+            nombre_proveedor TEXT NOT NULL,
+            zona TEXT NOT NULL,
+            especialidades_json TEXT NOT NULL DEFAULT '[]',
+            certificaciones TEXT NOT NULL DEFAULT '',
+            lead_time_local_dias INTEGER NOT NULL DEFAULT 10,
+            capacidad_mensual INTEGER NOT NULL DEFAULT 20,
+            indice_confiabilidad REAL NOT NULL DEFAULT 0.90,
+            es_mipyme_local INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE TABLE IF NOT EXISTS environmental_open_data (
+            reg_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha TEXT NOT NULL,
+            fuente TEXT NOT NULL,
+            humedad_relativa_pct REAL NOT NULL,
+            temp_c REAL NOT NULL,
+            pm10_salinidad_idx REAL NOT NULL,
+            indice_corrosividad_calculado REAL NOT NULL,
+            demora_puerto_promedio_dias REAL NOT NULL DEFAULT 5.0
+        );
+
+        CREATE TABLE IF NOT EXISTS simulation_audit_log (
+            sim_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha_simulacion TEXT NOT NULL,
+            tipo_escenario TEXT NOT NULL,
+            parametros_json TEXT NOT NULL DEFAULT '{}',
+            resultado_resumen_json TEXT NOT NULL DEFAULT '{}',
+            usuario_responsable TEXT NOT NULL DEFAULT '',
+            decision_humana TEXT NOT NULL DEFAULT 'PENDIENTE'
+        );
         """
     )
     mat_cols_after = _table_columns(conn, "materials")

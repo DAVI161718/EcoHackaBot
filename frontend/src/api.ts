@@ -7,7 +7,10 @@ import type {
   FontumiAssistantItem,
   FontumiCallRecord,
   FontumiConfig,
+  GraphFailureResponse,
+  GraphWhatIfResponse,
   LoginResponse,
+  OperationalGraphResponse,
   MaterialCreatePayload,
   MaterialCreateResponse,
   MaterialDetailResponse,
@@ -344,6 +347,71 @@ export function triggerFontumiCall(payload: {
   assistant_id?: number;
 }): Promise<FontumiActionResponse> {
   return requestJson<FontumiActionResponse>("/api/fontumi/call", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchOperationalGraph(params: {
+  warehouse?: string;
+  process_filter?: string;
+  only_critical?: boolean;
+  only_frozen?: boolean;
+  delay_days?: number;
+  corrosivity_index?: number;
+  service_level_target?: number;
+  max_skus?: number;
+}): Promise<OperationalGraphResponse> {
+  const qs = new URLSearchParams();
+  if (params.warehouse) qs.set("warehouse", params.warehouse);
+  if (params.process_filter) qs.set("process_filter", params.process_filter);
+  if (params.only_critical) qs.set("only_critical", "true");
+  if (params.only_frozen) qs.set("only_frozen", "true");
+  if (params.delay_days !== undefined) qs.set("delay_days", String(params.delay_days));
+  if (params.corrosivity_index !== undefined)
+    qs.set("corrosivity_index", String(params.corrosivity_index));
+  if (params.service_level_target !== undefined)
+    qs.set("service_level_target", String(params.service_level_target));
+  if (params.max_skus !== undefined) qs.set("max_skus", String(params.max_skus));
+  return requestJson<OperationalGraphResponse>(`/api/graph?${qs.toString()}`);
+}
+
+export function runGraphWhatIf(payload: {
+  delay_days: number;
+  budget_cap: number | null;
+  corrosivity_index: number;
+  service_level_target: number;
+  warehouse: string;
+  process_filter: string;
+}): Promise<GraphWhatIfResponse> {
+  return requestJson<GraphWhatIfResponse>("/api/graph/what-if", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function simulateGraphFailure(payload: {
+  node_id: string;
+  delay_days: number;
+  corrosivity_index: number;
+}): Promise<GraphFailureResponse> {
+  return requestJson<GraphFailureResponse>("/api/graph/simulate-failure", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function auditGraphDecision(payload: {
+  scenario_type: "WHAT_IF" | "FALLA_CASCADA";
+  params: Record<string, unknown>;
+  result_summary: Record<string, unknown>;
+  responsible_user: string;
+  human_decision: string;
+}): Promise<{ ok?: boolean; sim_id: number; fecha_simulacion: string }> {
+  return requestJson("/api/graph/audit-decision", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

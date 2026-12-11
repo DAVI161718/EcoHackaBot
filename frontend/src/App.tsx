@@ -12,13 +12,14 @@ import { AdminMaterialsView } from "./components/AdminMaterialsView";
 import { AssistantOverstockView } from "./components/AssistantOverstockView";
 import { CreateMaterialModal } from "./components/CreateMaterialModal";
 import { FontumiCallModal } from "./components/FontumiCallModal";
+import { ImpactGraphView } from "./components/ImpactGraphView";
 import { LoginView } from "./components/LoginView";
 import { QrLabelsModal } from "./components/QrLabelsModal";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { WarehouseView } from "./components/WarehouseView";
 import type { AlertRecord, ColorMode, DashboardResponse, LoginResponse, UserProfile } from "./types";
 
-type ViewId = "home" | "warehouse" | "assistant";
+type ViewId = "home" | "warehouse" | "graph" | "assistant";
 
 export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -394,6 +395,39 @@ export function App() {
             {isAdmin && <span className="rail-badge">{kpis?.total_skus ?? materials.length}</span>}
           </button>
 
+          {isAdmin && (
+            <button
+              className={`rail-link ${activeView === "graph" ? "is-active" : ""}`}
+              onClick={() => {
+                setActiveView("graph");
+                setMobileMenuOpen(false);
+              }}
+              type="button"
+            >
+              <svg
+                className="nav-icon"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="5" cy="12" r="2.5" />
+                <circle cx="12" cy="6" r="2.5" />
+                <circle cx="12" cy="18" r="2.5" />
+                <circle cx="19" cy="12" r="2.5" />
+                <path d="M7.2 10.6 9.8 7.4" />
+                <path d="M7.2 13.4 9.8 16.6" />
+                <path d="M14.2 7.4 16.8 10.6" />
+                <path d="M14.2 16.6 16.8 13.4" />
+              </svg>
+              <span>Grafo de Impacto</span>
+            </button>
+          )}
+
           <button
             className={`rail-link ${activeView === "assistant" ? "is-active" : ""}`}
             onClick={() => {
@@ -557,6 +591,7 @@ export function App() {
                   setActiveView("warehouse");
                 }}
                 onOpenAssistant={() => setActiveView("assistant")}
+                onOpenGraph={() => setActiveView("graph")}
                 onOpenFontumiModal={(sku) => {
                   setFontumiModalSku(sku || null);
                   setShowFontumiModal(true);
@@ -623,6 +658,19 @@ export function App() {
               />
             )}
 
+            {activeView === "graph" && isAdmin && (
+              <ImpactGraphView
+                warehouses={dashboard.warehouses}
+                warehouse={warehouse}
+                userDisplayName={user.display_name}
+                onNotify={notify}
+                onOpenFontumiForSku={(sku) => {
+                  setFontumiModalSku(sku);
+                  setShowFontumiModal(true);
+                }}
+              />
+            )}
+
             {activeView === "assistant" && (
               <AssistantOverstockView
                 warehouse={warehouse}
@@ -681,6 +729,25 @@ export function App() {
             </svg>
             <span>{isAdmin ? "Materiales" : "Bodega QR"}</span>
           </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className={`mobile-nav-btn ${activeView === "graph" ? "is-active" : ""}`}
+              onClick={() => {
+                setActiveView("graph");
+                setMobileMenuOpen(false);
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="5" cy="12" r="2.5" />
+                <circle cx="12" cy="6" r="2.5" />
+                <circle cx="12" cy="18" r="2.5" />
+                <circle cx="19" cy="12" r="2.5" />
+                <path d="M7.2 10.6 9.8 7.4M7.2 13.4 9.8 16.6M14.2 7.4 16.8 10.6M14.2 16.6 16.8 13.4" />
+              </svg>
+              <span>Grafo</span>
+            </button>
+          )}
           <button
             type="button"
             className={`mobile-nav-btn ${activeView === "assistant" ? "is-active" : ""}`}

@@ -9,6 +9,7 @@ interface AdminHomeViewProps {
   alerts: AlertRecord[];
   onOpenMaterials: (statusFilter?: string) => void;
   onOpenAssistant: () => void;
+  onOpenGraph: () => void;
   onOpenFontumiModal: (sku?: string) => void;
   onInspectSku: (sku: string) => void;
   onAckAlert: (alertId: number) => void;
@@ -22,6 +23,7 @@ export function AdminHomeView({
   alerts,
   onOpenMaterials,
   onOpenAssistant,
+  onOpenGraph,
   onOpenFontumiModal,
   onInspectSku,
   onAckAlert,
@@ -180,6 +182,38 @@ export function AdminHomeView({
           <div className="home-action-body">
             <strong>Asistente IA</strong>
             <span>Pregunta en lenguaje natural sobre existencias, alertas y ubicaciones.</span>
+          </div>
+          <span className="home-action-arrow" aria-hidden="true">
+            →
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="home-action-card"
+          onClick={onOpenGraph}
+        >
+          <div className="home-action-icon" aria-hidden="true">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="5" cy="12" r="2.5" />
+              <circle cx="12" cy="6" r="2.5" />
+              <circle cx="12" cy="18" r="2.5" />
+              <circle cx="19" cy="12" r="2.5" />
+              <path d="M7.2 10.6 9.8 7.4M7.2 13.4 9.8 16.6M14.2 7.4 16.8 10.6M14.2 16.6 16.8 13.4" />
+            </svg>
+          </div>
+          <div className="home-action-body">
+            <strong>Grafo de Impacto · What-If</strong>
+            <span>Propagación de fallas en Reficar, IRC/RAO explicable y simulador presupuestal.</span>
           </div>
           <span className="home-action-arrow" aria-hidden="true">
             →

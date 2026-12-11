@@ -42,6 +42,9 @@ from app.schemas import (
     FontumiCallRequest,
     FontumiConfigResponse,
     FontumiConfigUpdateRequest,
+    GraphAuditRequest,
+    GraphFailureRequest,
+    GraphWhatIfRequest,
     LoginRequest,
     LoginResponse,
     MaterialCreateRequest,
@@ -81,6 +84,12 @@ from app.services.fontumi import (
     notify_critical_call_fontumi,
     save_fontumi_settings,
     trigger_fontumi_call,
+)
+from app.services.impact_graph import (
+    build_operational_graph,
+    record_simulation_audit,
+    run_graph_what_if,
+    simulate_cascade_failure,
 )
 from app.services.optimizer import (
     apply_knapsack_budget,
@@ -946,6 +955,88 @@ async def kronos_mcp_rpc(request: Request) -> Response:
         return Response(
             content=json.dumps(rpc_res, ensure_ascii=False),
             media_type="application/json; charset=utf-8",
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/api/graph")
+def get_operational_graph(
+    warehouse: str = Query(default="ALL"),
+    process_filter: str = Query(default="ALL"),
+    only_critical: bool = Query(default=False),
+    only_frozen: bool = Query(default=False),
+    delay_days: int = Query(default=0, ge=0, le=60),
+    corrosivity_index: float | None = Query(default=None, ge=0.15, le=0.45),
+    service_level_target: float = Query(default=0.95, ge=0.85, le=0.999),
+    max_skus: int = Query(default=32, ge=6, le=60),
+) -> dict:
+    conn = get_connection()
+    try:
+        return build_operational_graph(
+            conn,
+            warehouse=warehouse,
+            process_filter=process_filter,
+            only_critical=only_critical,
+            only_frozen=only_frozen,
+            delay_days=delay_days,
+            corrosivity_index=corrosivity_index,
+            service_level_target=service_level_target,
+            max_skus=max_skus,
+        )
+    finally:
+        conn.close()
+
+
+@app.post("/api/graph/what-if")
+def post_graph_what_if(payload: GraphWhatIfRequest) -> dict:
+    conn = get_connection()
+    try:
+        return run_graph_what_if(
+            conn,
+            delay_days=payload.delay_days,
+            budget_cap=payload.budget_cap,
+            corrosivity_index=payload.corrosivity_index,
+            service_level_target=payload.service_level_target,
+            warehouse=payload.warehouse,
+            process_filter=payload.process_filter,
+        )
+    finally:
+        conn.close()
+
+
+@app.post("/api/graph/simulate-failure")
+def post_graph_simulate_failure(payload: GraphFailureRequest) -> dict:
+    conn = get_connection()
+    try:
+        return simulate_cascade_failure(
+            conn,
+            node_id=payload.node_id,
+            delay_days=payload.delay_days,
+            corrosivity_index=payload.corrosivity_index,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.post("/api/graph/audit-decision")
+def post_graph_audit_decision(
+    payload: GraphAuditRequest,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> dict:
+    _guard_admin_if_token_present(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        return record_simulation_audit(
+            conn,
+            scenario_type=payload.scenario_type,
+            params=payload.params,
+            result_summary=payload.result_summary,
+            responsible_user=payload.responsible_user,
+            human_decision=payload.human_decision,
         )
     finally:
         conn.close()

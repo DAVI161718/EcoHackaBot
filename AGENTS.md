@@ -40,6 +40,10 @@ Sistema full-stack responsive (**FastAPI + SQLite + React 19 / TypeScript / Vite
      - `WarehouseView.tsx`: panel único simplificado (sin marco de teléfono simulado) con búsqueda directa en base de datos, cámara QR bajo demanda y campo numérico editable para entradas/salidas.
      - `QrLabelsModal.tsx`: selección granular de etiquetas QR por buscador, categoría, bodega y casillas individuales (además de vista previa filtrada para `@media print`).
      - `services/fontumi.py`, `FontumiCallModal.tsx`, `/api/fontumi/*` y `/api/kronos-mcp`: integración bidireccional MCP con `https://agents.fontumi.ai/mcp` (`Kronos assistant` `#24573`, llamadas `make-call` con variables de stock crítico, auto-llamada opcional al bajar a crítico en `POST /api/movements`, refresco OAuth desde `~/.mcp-auth` o token/env) más servidor MCP entrante JSON-RPC 2.0 (`get-critical-materials`, `get-material-detail`, `acknowledge-alert`) y registro global `fontumi` en `~/.gemini/config/mcp_config.json` vía `mcp-remote`.
+   - **Grafo de Impacto Operativo KRONOS V2 (`services/impact_graph.py`, `ImpactGraphView.tsx`, `data/open_data_epa_cache.json`):**
+     - Tablas SQLite analíticas en `db.py` (`part_taxonomy_catalog`, `assets_machines`, `asset_dependencies`, `part_asset_links`, `maintenance_schedules`, `local_suppliers_mamonal`, `environmental_open_data`, `simulation_audit_log`).
+     - Grafo multicapa en Python ligero (`< 50 ms`, compatible con Vercel sin Docker): `ABASTECIMIENTO -> CATEGORIA -> SKU -> MAQUINA (SAP PM con redundancia N+1) -> PROCESO` (6 unidades Reficar + Peletizado Húmedo de Azufre + Hidrógeno Verde).
+     - Cálculo explicable XAI de `IRC` (`0-100`), `RAO`, multiplicador de transición energética (`1.00/1.15/1.25`), capital congelado (`#38BDF8`), duplicados NLP, 15 proveedores locales Mamonal (`Local_Sourcing_Score`), simulador **What-If Knapsack** (`POST /api/graph/what-if`), propagación **Cascada de Fallas BFS/DFS** con reloj financiero en vivo (`POST /api/graph/simulate-failure`, `$857 COP/kWh`) y bitácora Human-in-the-Loop (`POST /api/graph/audit-decision`).
 
 ## Despliegue en Producción (Vercel) y Repositorio GitHub
 - **URL Pública:** `https://repuestos-a-tiempo.vercel.app`
@@ -49,5 +53,5 @@ Sistema full-stack responsive (**FastAPI + SQLite + React 19 / TypeScript / Vite
 ## Cómo Arrancar y Verificar
 - Arranque unificado local (API + UI en `http://127.0.0.1:8000`): `npm start` (o `npm.cmd start` en PowerShell, o `.\start.ps1`)
 - Arranque accesible en red local (LAN): `npm run start:lan`
-- Pruebas backend (25 pruebas): `npm test` (o `.venv\Scripts\pytest.exe backend\tests -c backend\pytest.ini -v`)
+- Pruebas backend (26 pruebas): `npm test` (o `.venv\Scripts\pytest.exe backend\tests -c backend\pytest.ini -v`)
 - Typecheck y build frontend: `cd frontend; npx.cmd tsc --noEmit; npm.cmd run build`

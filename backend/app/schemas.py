@@ -485,3 +485,26 @@ class FontumiCallRecord(BaseModel):
     duration: float | int | None = None
     created_at: str = ""
     summary: str = ""
+
+
+class GraphWhatIfRequest(BaseModel):
+    delay_days: int = Field(default=0, ge=0, le=60)
+    budget_cap: float | None = Field(default=None, ge=0.0)
+    corrosivity_index: float | None = Field(default=None, ge=0.15, le=0.45)
+    service_level_target: float = Field(default=0.95, ge=0.85, le=0.999)
+    warehouse: str = "ALL"
+    process_filter: str = "ALL"
+
+
+class GraphFailureRequest(BaseModel):
+    node_id: str
+    delay_days: int = Field(default=0, ge=0, le=60)
+    corrosivity_index: float | None = Field(default=None, ge=0.15, le=0.45)
+
+
+class GraphAuditRequest(BaseModel):
+    scenario_type: Literal["WHAT_IF", "FALLA_CASCADA"]
+    params: dict[str, Any] = Field(default_factory=dict)
+    result_summary: dict[str, Any] = Field(default_factory=dict)
+    responsible_user: str = "Planificador MRO"
+    human_decision: str = "APROBADO_REVISION"

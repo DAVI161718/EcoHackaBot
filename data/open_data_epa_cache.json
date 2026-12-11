@@ -1,0 +1,38 @@
+{
+  "metadata": {
+    "source": "EPA_CARTAGENA / BAHIA_METEO / PUERTO_SPRC (caché offline determinista · datos.gov.co)",
+    "zone": "Zona Industrial de Mamonal · Bahía de Cartagena",
+    "norm": "ISO 12944 C5-M (Corrosividad Marina Industrial Muy Alta)",
+    "electricity_tariff_cop_kwh": 857,
+    "governance": "PDD Cartagena Prog. 7.3.3 / 7.7.5 / 8.1.3 / 8.2.5 MSPI"
+  },
+  "records": [
+    {
+      "fecha": "2026-10-01",
+      "fuente": "EPA_CARTAGENA",
+      "humedad_relativa_pct": 81.4,
+      "temp_c": 31.2,
+      "pm10_salinidad_idx": 0.64,
+      "indice_corrosividad_calculado": 0.28,
+      "demora_puerto_promedio_dias": 5.5
+    },
+    {
+      "fecha": "2026-11-01",
+      "fuente": "BAHIA_METEO",
+      "humedad_relativa_pct": 84.8,
+      "temp_c": 32.1,
+      "pm10_salinidad_idx": 0.72,
+      "indice_corrosividad_calculado": 0.33,
+      "demora_puerto_promedio_dias": 7.0
+    },
+    {
+      "fecha": "2026-12-01",
+      "fuente": "PUERTO_SPRC",
+      "humedad_relativa_pct": 83.2,
+      "temp_c": 32.6,
+      "pm10_salinidad_idx": 0.76,
+      "indice_corrosividad_calculado": 0.35,
+      "demora_puerto_promedio_dias": 8.2
+    }
+  ]
+}
