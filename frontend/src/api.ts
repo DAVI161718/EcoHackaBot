@@ -14,10 +14,12 @@ import type {
   MaterialCreatePayload,
   MaterialCreateResponse,
   MaterialDetailResponse,
+  MaterialMergeResponse,
   MaterialSummary,
   MovementCreateResponse,
   MovementImpactResponse,
   OverstockResponse,
+  SimulationAuditRecord,
   TelegramActionResponse,
   TelegramConfig,
   UserProfile,
@@ -159,6 +161,17 @@ export function updateMaterial(
   );
 }
 
+export function mergeMaterials(
+  keep_sku: string,
+  merge_sku: string
+): Promise<MaterialMergeResponse> {
+  return requestJson<MaterialMergeResponse>("/api/materials/merge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keep_sku, merge_sku }),
+  });
+}
+
 export function deleteMaterial(
   sku: string
 ): Promise<{ ok: boolean; deleted_sku: string }> {
@@ -201,9 +214,10 @@ export function fetchMovementImpact(
 
 export function postMovement(payload: {
   material_id: string;
-  movement_type: "out" | "in";
+  movement_type: "out" | "in" | "transit";
   quantity: number;
   work_order: string;
+  notes?: string;
   operator: string;
 }): Promise<MovementCreateResponse> {
   return requestJson<MovementCreateResponse>("/api/movements", {
@@ -315,12 +329,14 @@ export function fetchFontumiConfig(): Promise<FontumiConfig> {
 }
 
 export function saveFontumiConfig(payload: {
+  mcp_url?: string;
   access_token?: string;
   refresh_token?: string;
   client_id?: string;
   assistant_id?: number;
   assistant_name?: string;
   target_phone?: string;
+  advisor_phone?: string;
   enabled: boolean;
   auto_call_on_critical: boolean;
   import_local_oauth?: boolean;
@@ -402,6 +418,12 @@ export function simulateGraphFailure(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export function fetchGraphAuditDecisions(
+  limit = 50
+): Promise<SimulationAuditRecord[]> {
+  return requestJson<SimulationAuditRecord[]>(`/api/graph/audit-decisions?limit=${limit}`);
 }
 
 export function auditGraphDecision(payload: {

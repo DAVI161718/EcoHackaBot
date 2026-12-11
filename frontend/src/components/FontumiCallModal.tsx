@@ -1,22 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  fetchFontumiAssistants,
-  fetchFontumiCalls,
-  fetchFontumiConfig,
-  saveFontumiConfig,
-  triggerFontumiCall,
-} from "../api";
-import type {
-  FontumiAssistantItem,
-  FontumiCallRecord,
-  FontumiConfig,
-  MaterialSummary,
-} from "../types";
+import { fetchFontumiConfig, triggerFontumiCall } from "../api";
+import type { FontumiConfig, MaterialSummary } from "../types";
 
 interface FontumiCallModalProps {
   materials: MaterialSummary[];
   warehouse: string;
   initialMaterialId?: string;
+  bulkSkus?: string[];
   onClose: () => void;
   onNotified?: (msg: string) => void;
 }
@@ -25,16 +15,14 @@ export function FontumiCallModal({
   materials,
   warehouse,
   initialMaterialId,
+  bulkSkus = [],
   onClose,
   onNotified,
 }: FontumiCallModalProps) {
   const [config, setConfig] = useState<FontumiConfig | null>(null);
-  const [assistants, setAssistants] = useState<FontumiAssistantItem[]>([]);
-  const [recentCalls, setRecentCalls] = useState<FontumiCallRecord[]>([]);
   const [targetPhone, setTargetPhone] = useState("+573245032286");
-  const [assistantId, setAssistantId] = useState<number>(24573);
   const [callMode, setCallMode] = useState<"sku" | "summary">(
-    initialMaterialId ? "sku" : "sku"
+    bulkSkus.length >= 2 ? "summary" : "sku"
   );
   const [selectedSku, setSelectedSku] = useState<string>(() => {
     if (initialMaterialId) return initialMaterialId;
@@ -44,338 +32,148 @@ export function FontumiCallModal({
       materials[0];
     return firstCrit?.material_id || "";
   });
-  const [enabled, setEnabled] = useState(true);
-  const [autoCallOnCritical, setAutoCallOnCritical] = useState(true);
-  const [tokenInput, setTokenInput] = useState("");
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(
-    null
-  );
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const sortedMaterials = useMemo(() => {
-    const rank = (s: string) =>
-      s === "critical" ? 0 : s === "warning" ? 1 : 2;
+    const rank = (s: string) => (s === "critical" ? 0 : s === "warning" ? 1 : 2);
     return [...materials].sort(
       (a, b) => rank(a.status) - rank(b.status) || b.risk_index - a.risk_index
     );
   }, [materials]);
 
-  const loadRemoteFontumiData = async () => {
-    try {
-      const [asstList, callList] = await Promise.all([
-        fetchFontumiAssistants().catch(() => []),
-        fetchFontumiCalls(6).catch(() => []),
-      ]);
-      if (asstList.length > 0) {
-        setAssistants(asstList);
-      }
-      setRecentCalls(callList);
-    } catch {
-      // Silencioso si no hay token aún
-    }
-  };
-
   useEffect(() => {
     fetchFontumiConfig()
       .then((cfg) => {
         setConfig(cfg);
-        setTargetPhone(cfg.target_phone || "");
-        setAssistantId(cfg.assistant_id || 24573);
-        setEnabled(cfg.enabled);
-        setAutoCallOnCritical(cfg.auto_call_on_critical);
-        if (cfg.token_ready) {
-          void loadRemoteFontumiData();
-        }
+        if (cfg.target_phone) setTargetPhone(cfg.target_phone);
       })
       .catch(() => {
-        setFeedback({
-          ok: false,
-          text: "No se pudo consultar la configuración de Fontumi MCP.",
-        });
+        setFeedback({ ok: false, text: "Configura Fontumi MCP en Configuración > Integraciones." });
       });
   }, []);
 
-  const selectedAsstName = useMemo(() => {
-    const found = assistants.find((a) => a.id === assistantId);
-    return found?.name || config?.assistant_name || "Kronos assistant";
-  }, [assistants, assistantId, config?.assistant_name]);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
-  const handleSave = async (importLocal = false) => {
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const updated = await saveFontumiConfig({
-        access_token: tokenInput.trim(),
-        assistant_id: assistantId,
-        assistant_name: selectedAsstName,
-        target_phone: targetPhone.trim(),
-        enabled,
-        auto_call_on_critical: autoCallOnCritical,
-        import_local_oauth: importLocal,
-      });
-      setConfig(updated);
-      setTargetPhone(updated.target_phone || targetPhone);
-      setTokenInput("");
-      const msg = updated.token_ready
-        ? "Configuración de Fontumi guardada."
-        : "Preferencias guardadas. Falta conectar OAuth o ingresar token.";
-      setFeedback({ ok: updated.token_ready, text: msg });
-      if (updated.token_ready) {
-        void loadRemoteFontumiData();
-      }
-      onNotified?.(msg);
-    } catch (err) {
-      setFeedback({
-        ok: false,
-        text:
-          err instanceof Error
-            ? err.message
-            : "Error guardando configuración de Fontumi.",
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const frequentContacts = [
+    { label: "Técnico Bodega", phone: config?.target_phone || "+573245032286" },
+    { label: "Asesor Compras", phone: config?.advisor_phone || "+573016342812" },
+  ];
 
   const handleMakeCall = async () => {
+    if (!targetPhone.trim()) return;
     setBusy(true);
     setFeedback(null);
     try {
-      if (
-        tokenInput.trim() ||
-        (targetPhone.trim() && targetPhone.trim() !== config?.target_phone) ||
-        assistantId !== config?.assistant_id
-      ) {
-        const saved = await saveFontumiConfig({
-          access_token: tokenInput.trim(),
-          assistant_id: assistantId,
-          assistant_name: selectedAsstName,
-          target_phone: targetPhone.trim(),
-          enabled,
-          auto_call_on_critical: autoCallOnCritical,
-        });
-        setConfig(saved);
-        setTokenInput("");
-      }
-
       const res = await triggerFontumiCall({
-        material_id: callMode === "sku" && selectedSku ? selectedSku : undefined,
+        material_id: callMode === "sku" ? selectedSku : undefined,
         warehouse,
         phone_number: targetPhone.trim(),
-        assistant_id: assistantId,
+        assistant_id: config?.assistant_id,
       });
       setFeedback({ ok: res.ok, text: res.detail });
-      if (res.ok) {
-        onNotified?.(res.detail);
-        void loadRemoteFontumiData();
-      }
+      onNotified?.(res.detail);
     } catch (err) {
-      setFeedback({
-        ok: false,
-        text:
-          err instanceof Error
-            ? err.message
-            : "No se pudo iniciar la llamada con Fontumi.",
-      });
+      const msg = err instanceof Error ? err.message : "No se pudo iniciar la llamada.";
+      setFeedback({ ok: false, text: msg });
+      onNotified?.(msg);
     } finally {
       setBusy(false);
     }
   };
-
-  const kronosMcpUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/api/kronos-mcp`
-      : "/api/kronos-mcp";
 
   return (
     <div
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Llamadas de Alerta Crítica con Fontumi"
+      aria-label="Llamar con Fontumi"
+      onClick={onClose}
     >
-      <div className="modal-card modal-card-wide">
+      <div className="modal-card modal-card-sm" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h2>Llamada IA de Voz · Fontumi MCP</h2>
-          <button type="button" className="btn-secondary" onClick={onClose}>
-            Cerrar
+          <div>
+            <span className="eyebrow">FONTUMI VOZ IA</span>
+            <h2>Llamar con Fontumi</h2>
+          </div>
+          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Cerrar">
+            ×
           </button>
         </div>
 
-        <div className="modal-body">
-          <div className={`tg-status-banner ${config?.token_ready ? "is-ok" : ""}`}>
-            <div>
-              <strong>
-                {config?.token_ready
-                  ? `Conectado a Fontumi MCP · ${selectedAsstName} (#${assistantId})`
-                  : "Fontumi MCP pendiente de autorización"}
-              </strong>
-              <div className="mono-subtle" style={{ marginTop: 2 }}>
-                Servidor: <code>{config?.mcp_url || "https://agents.fontumi.ai/mcp"}</code>
-                {config?.masked_token ? ` · Sesión: ${config.source} (${config.masked_token})` : ""}
-              </div>
-            </div>
-            <span className={`status-badge ${config?.configured ? "is-optimal" : "is-warning"}`}>
-              {config?.configured
-                ? "Listo para llamar"
-                : config?.token_ready
-                ? "Falta teléfono destino"
-                : "Sin token"}
-            </span>
-          </div>
-
-          <div className="fontumi-form-grid">
-            <div className="form-field">
-              <label htmlFor="fontumi-phone">Teléfono del Técnico (alerta automática)</label>
-              <input
-                id="fontumi-phone"
-                type="tel"
-                value={targetPhone}
-                onChange={(e) => setTargetPhone(e.target.value)}
-                placeholder="+573245032286"
-              />
-              <small className="mono-subtle">
-                Transferencia automática al asesor si el técnico acepta: {config?.advisor_phone || "+573016342812"}
-              </small>
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="fontumi-assistant">Asistente de voz (Outbound)</label>
-              {assistants.length > 0 ? (
-                <select
-                  id="fontumi-assistant"
-                  value={assistantId}
-                  onChange={(e) => setAssistantId(Number(e.target.value))}
+        <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {/* Campo 1: Teléfono destino con contactos frecuentes */}
+          <div className="form-field">
+            <label htmlFor="fontumi-phone">1. Teléfono destino</label>
+            <input
+              id="fontumi-phone"
+              type="tel"
+              value={targetPhone}
+              onChange={(e) => setTargetPhone(e.target.value)}
+              placeholder="+573245032286"
+            />
+            <div className="contact-chips-row">
+              {frequentContacts.map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  className={`pill ${targetPhone === c.phone ? "is-active" : ""}`}
+                  onClick={() => setTargetPhone(c.phone)}
                 >
-                  {assistants.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} (#{a.id})
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  id="fontumi-assistant"
-                  type="number"
-                  min={1}
-                  value={assistantId}
-                  onChange={(e) => setAssistantId(Number(e.target.value) || 24573)}
-                />
-              )}
+                  {c.label} ({c.phone})
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="fontumi-scope-box">
-            <div className="fontumi-scope-tabs">
+          {/* Campo 2: Modo */}
+          <div className="form-field">
+            <label>2. Modo de alerta</label>
+            <div className="seg-toggle">
               <button
                 type="button"
-                className={`mode-btn ${callMode === "sku" ? "is-active" : ""}`}
+                className={callMode === "sku" ? "is-active" : ""}
                 onClick={() => setCallMode("sku")}
               >
-                Reportar material específico
+                Material específico
               </button>
               <button
                 type="button"
-                className={`mode-btn ${callMode === "summary" ? "is-active" : ""}`}
+                className={callMode === "summary" ? "is-active" : ""}
                 onClick={() => setCallMode("summary")}
               >
-                Reportar resumen crítico ({sortedMaterials.filter((m) => m.status === "critical").length})
+                Resumen de críticos
               </button>
             </div>
 
-            {callMode === "sku" && (
-              <div className="form-field" style={{ marginTop: 10 }}>
-                <label htmlFor="fontumi-sku">Material crítico o preventivo a reportar</label>
-                <select
-                  id="fontumi-sku"
-                  value={selectedSku}
-                  onChange={(e) => setSelectedSku(e.target.value)}
-                >
-                  {sortedMaterials.map((m) => (
-                    <option key={m.material_id} value={m.material_id}>
-                      [{m.status_label}] {m.material_id} — {m.nombre} (Stock {m.stock_actual}/{m.rop} {m.unidad_medida})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          <label className="tg-check-row">
-            <input
-              type="checkbox"
-              checked={autoCallOnCritical}
-              onChange={(e) => setAutoCallOnCritical(e.target.checked)}
-            />
-            <span>
-              Llamar automáticamente al detectar una salida en bodega que deje un repuesto en estado crítico
-            </span>
-          </label>
-
-          <div className="fontumi-adv-wrap">
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              onClick={() => setShowAdvanced((v) => !v)}
-            >
-              {showAdvanced ? "Ocultar credenciales y MCP KRONOS ↑" : "Credenciales / URL MCP para Fontumi ↓"}
-            </button>
-
-            {showAdvanced && (
-              <div className="fontumi-adv-panel">
-                <div className="form-field">
-                  <label htmlFor="fontumi-token">Token Bearer de Fontumi (opcional para servidor en nube / Vercel)</label>
-                  <input
-                    id="fontumi-token"
-                    type="password"
-                    value={tokenInput}
-                    onChange={(e) => setTokenInput(e.target.value)}
-                    placeholder={
-                      config?.token_ready
-                        ? `Sesión activa (${config.masked_token})`
-                        : "Pega aquí tu token si no usas sesión OAuth local"
-                    }
-                  />
-                </div>
-
-                {config?.local_oauth_available && (
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    disabled={busy}
-                    onClick={() => void handleSave(true)}
-                  >
-                    Sincronizar sesión OAuth local (~/.mcp-auth)
-                  </button>
-                )}
-
-                <div className="tg-steps-box">
-                  <strong>MCP entrante de KRONOS para conectar dentro de Fontumi:</strong>
-                  <div className="mono-subtle" style={{ marginTop: 4, overflowWrap: "anywhere" }}>
-                    <code>{kronosMcpUrl}</code> (herramientas: <code>get-critical-materials</code>,{" "}
-                    <code>get-material-detail</code>, <code>acknowledge-alert</code>)
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {recentCalls.length > 0 && (
-            <div className="fontumi-calls-box">
-              <span className="panel-meta">Últimas llamadas en Fontumi</span>
-              <div className="fontumi-calls-list">
-                {recentCalls.slice(0, 4).map((c) => (
-                  <div key={c.id} className="fontumi-call-row">
-                    <span className="mono-tag">#{c.id}</span>
-                    <span>{c.phone_number || "Sin número"}</span>
-                    <span className="mono-subtle">{c.status || "registrada"}</span>
-                    {c.summary && <span className="fontumi-call-summary">{c.summary}</span>}
-                  </div>
+            {callMode === "sku" ? (
+              <select
+                id="fontumi-sku"
+                aria-label="Seleccionar material"
+                style={{ marginTop: 8 }}
+                value={selectedSku}
+                onChange={(e) => setSelectedSku(e.target.value)}
+              >
+                {sortedMaterials.map((m) => (
+                  <option key={m.material_id} value={m.material_id}>
+                    [{m.status_label}] {m.material_id} — {m.nombre} ({m.stock_actual}/{m.rop} {m.unidad_medida})
+                  </option>
                 ))}
-              </div>
-            </div>
-          )}
+              </select>
+            ) : (
+              <p className="panel-meta" style={{ marginTop: 8 }}>
+                {bulkSkus.length >= 2
+                  ? `Reportará alerta grupal sobre ${bulkSkus.length} materiales seleccionados (${bulkSkus.slice(0, 4).join(", ")}${bulkSkus.length > 4 ? "..." : ""}).`
+                  : "Reportará el resumen priorizado de materiales críticos y preventivos activos."}
+              </p>
+            )}
+          </div>
 
           {feedback && (
             <div className={`impact-alert ${feedback.ok ? "is-ok" : "is-warn"}`}>
@@ -384,28 +182,19 @@ export function FontumiCallModal({
           )}
         </div>
 
+        {/* Campo 3: Botón Iniciar llamada */}
         <div className="modal-foot">
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Cancelar
+          </button>
           <button
             type="button"
-            className="btn-secondary"
-            disabled={busy}
-            onClick={() => void handleSave(false)}
+            className="btn-primary"
+            disabled={busy || !targetPhone.trim()}
+            onClick={() => void handleMakeCall()}
           >
-            Guardar configuración
+            {busy ? "Iniciando llamada..." : "Iniciar llamada"}
           </button>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button type="button" className="btn-secondary" onClick={onClose}>
-              Cerrar
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={busy || !targetPhone.trim()}
-              onClick={() => void handleMakeCall()}
-            >
-              {busy ? "Conectando llamada..." : "Llamar Ahora con Fontumi"}
-            </button>
-          </div>
         </div>
       </div>
     </div>

@@ -27,6 +27,7 @@ from app.db import (
     list_materials,
     list_recent_movements,
     list_warehouses,
+    merge_materials_in_db,
     record_movement,
     update_material_in_db,
     update_material_photo_in_db,
@@ -50,6 +51,8 @@ from app.schemas import (
     MaterialCreateRequest,
     MaterialCreateResponse,
     MaterialDetailResponse,
+    MaterialMergeRequest,
+    MaterialMergeResponse,
     MaterialPhotoUpdateRequest,
     MaterialSummary,
     MaterialUpdateRequest,
@@ -57,6 +60,7 @@ from app.schemas import (
     MovementCreateResponse,
     MovementImpactResponse,
     OverstockResponse,
+    SimulationAuditRecord,
     TelegramActionResponse,
     TelegramConfigResponse,
     TelegramConfigUpdateRequest,
@@ -87,6 +91,7 @@ from app.services.fontumi import (
 )
 from app.services.impact_graph import (
     build_operational_graph,
+    list_simulation_audits,
     record_simulation_audit,
     run_graph_what_if,
     simulate_cascade_failure,
@@ -400,6 +405,30 @@ def update_material(
         conn.close()
 
 
+@app.post("/api/materials/merge", response_model=MaterialMergeResponse)
+def merge_materials(
+    payload: MaterialMergeRequest,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> MaterialMergeResponse:
+    _guard_admin_if_token_present(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        kept = merge_materials_in_db(conn, payload.keep_sku, payload.merge_sku)
+        return MaterialMergeResponse(
+            ok=True,
+            kept_material=kept,
+            merged_sku=payload.merge_sku,
+            detail=f"SKU {payload.merge_sku} fusionado sobre {kept['material_id']} (stock acumulado: {kept['stock_actual']} uds).",
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
 @app.delete("/api/materials/{sku}")
 def delete_material(
     sku: str,
@@ -492,6 +521,7 @@ def create_movement(payload: MovementCreateRequest) -> MovementCreateResponse:
             movement_type=payload.movement_type,
             quantity=payload.quantity,
             work_order=payload.work_order,
+            notes=payload.notes,
             operator=payload.operator,
         )
         all_mats = list_materials(conn, warehouse=updated_mat["bodega"])
@@ -847,12 +877,14 @@ def fontumi_update_config(
     try:
         updated = save_fontumi_settings(
             conn,
+            mcp_url=payload.mcp_url,
             access_token=payload.access_token,
             refresh_token=payload.refresh_token,
             client_id=payload.client_id,
             assistant_id=payload.assistant_id,
             assistant_name=payload.assistant_name,
             target_phone=payload.target_phone,
+            advisor_phone=payload.advisor_phone,
             enabled=payload.enabled,
             auto_call_on_critical=payload.auto_call_on_critical,
             import_local_oauth=payload.import_local_oauth,
@@ -1017,6 +1049,16 @@ def post_graph_simulate_failure(payload: GraphFailureRequest) -> dict:
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.get("/api/graph/audit-decisions", response_model=list[SimulationAuditRecord])
+def get_graph_audit_decisions(limit: int = Query(default=50, ge=1, le=200)) -> list[SimulationAuditRecord]:
+    conn = get_connection()
+    try:
+        items = list_simulation_audits(conn, limit=limit)
+        return [SimulationAuditRecord(**item) for item in items]
     finally:
         conn.close()
 
