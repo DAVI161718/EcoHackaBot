@@ -496,7 +496,7 @@ def build_operational_graph(
                     if len(selected_skus) >= max_skus:
                         break
     else:
-        # Vista general: priorizar nodos conectados y críticos/preventivos en la bodega filtrada
+        # Vista general: priorizar nodos principales conectados con stock positivo y cadenas completas de 3 columnas
         candidates = []
         for m in filtered_mats:
             sku = m["material_id"]
@@ -505,12 +505,28 @@ def build_operational_graph(
             if only_critical and eff_status not in ("critical", "warning"):
                 continue
             crit_rank = 2 if eff_status == "critical" else (1 if eff_status == "warning" else 0)
-            candidates.append((deg > 0, crit_rank, deg, int(m.get("risk_index") or 0), sku))
-        candidates.sort(key=lambda x: (-int(x[0]), -x[1], -x[2], -x[3], x[4]))
+            stock_val = int(m.get("stock_actual") or 0)
+            stock_band = 2 if (2 <= stock_val <= 15) else (1 if stock_val > 0 else 0)
+            is_principal = 1 if (len(out_adj.get(sku, [])) > 0 and len(in_adj.get(sku, [])) == 0) else 0
+            candidates.append(
+                (
+                    int(deg > 0),
+                    int(crit_rank > 0),
+                    stock_band,
+                    crit_rank,
+                    is_principal,
+                    deg,
+                    int(m.get("risk_index") or 0),
+                    sku,
+                )
+            )
+        candidates.sort(
+            key=lambda x: (-x[0], -x[1], -x[2], -x[3], -x[4], -x[5], -x[6], x[7])
+        )
 
-        # Expandir BFS desde los principales anclas (salientes y entrantes) para mostrar todas sus correlaciones
+        # Expandir BFS desde los principales anclas garantizando Principal (Col 0) -> Puente (Col 1) -> Dependiente (Col 2)
         chosen_set: set[str] = set()
-        for _, _, _, _, seed_sku in candidates:
+        for *_, seed_sku in candidates:
             if len(selected_skus) >= max_skus:
                 break
             if seed_sku in chosen_set:
@@ -518,14 +534,30 @@ def build_operational_graph(
             chosen_set.add(seed_sku)
             selected_skus.append(seed_sku)
             hop_map[seed_sku] = 0
+
+            added_out: list[str] = []
             for c in out_adj.get(seed_sku, [])[:3]:
                 dst = c["target_sku"]
                 if dst not in chosen_set and (warehouse == "ALL" or dst in filtered_skus):
                     chosen_set.add(dst)
                     selected_skus.append(dst)
                     hop_map[dst] = 1
+                    added_out.append(dst)
                     if len(selected_skus) >= max_skus:
                         break
+
+            for dst in added_out:
+                if len(selected_skus) >= max_skus:
+                    break
+                for c2 in out_adj.get(dst, [])[:2]:
+                    dst2 = c2["target_sku"]
+                    if dst2 not in chosen_set and (warehouse == "ALL" or dst2 in filtered_skus):
+                        chosen_set.add(dst2)
+                        selected_skus.append(dst2)
+                        hop_map[dst2] = 2
+                        if len(selected_skus) >= max_skus:
+                            break
+
             if len(selected_skus) >= max_skus:
                 break
             for c in in_adj.get(seed_sku, [])[:2]:

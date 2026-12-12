@@ -4378,7 +4378,9 @@ h3 {
 }
 
 .node-pulse-ring {
-  animation: graphPulse 1.6s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: graphPulse 1.3s ease-out infinite;
 }
 
 @keyframes graphPulse {
@@ -5496,6 +5498,14 @@ h3 {
   animation: edgeDash 0.7s linear infinite;
 }
 
+.graph-edge.is-draining-edge {
+  stroke: #f97316;
+  stroke-width: 2.3;
+  stroke-opacity: 0.95;
+  stroke-dasharray: 6 4;
+  animation: edgeDash 0.9s linear infinite;
+}
+
 .graph-edge.is-dimmed {
   stroke-opacity: 0.14;
 }
@@ -5503,6 +5513,28 @@ h3 {
 .graph-sim-btn {
   width: 100%;
   justify-content: center;
+}
+
+.graph-sim-live-box {
+  padding: 10px 12px;
+  font-size: 12.5px;
+}
+
+.graph-node-delta {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #f97316;
+  font-family: "JetBrains Mono", monospace;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.graph-node-delta.is-zero {
+  fill: #ef4444;
 }
 
 .graph-edge-label {

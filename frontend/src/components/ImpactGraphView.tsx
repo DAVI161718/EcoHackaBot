@@ -4,11 +4,9 @@ import {
   fetchOperationalGraph,
   mergeMaterials,
   runGraphWhatIf,
-  simulateGraphFailure,
 } from "../api";
 import type {
   GraphEdge,
-  GraphFailureResponse,
   GraphNode,
   GraphWhatIfResponse,
   MaterialSummary,
@@ -29,6 +27,183 @@ interface ImpactGraphViewProps {
 }
 
 type GraphSubTab = "map" | "whatif" | "mdm";
+type SimNodePhase = "idle" | "draining" | "depleted";
+
+interface SimScenario {
+  id: string;
+  label: string;
+  roots: string[];
+  reachableNodes: Set<string>;
+}
+
+interface LiveSimState {
+  scenarioIndex: number;
+  scenarioTotal: number;
+  scenarioLabel: string;
+  roots: string[];
+  reachableNodes: Set<string>;
+  tick: number;
+  running: boolean;
+  finished: boolean;
+  stocks: Record<string, number>;
+  initialStocks: Record<string, number>;
+  phases: Record<string, SimNodePhase>;
+  activeEdges: Set<string>;
+  drainingEdges: Set<string>;
+}
+
+function stepForStock(initialStock: number): number {
+  if (initialStock <= 10) return 1;
+  if (initialStock <= 20) return 2;
+  return Math.max(2, Math.ceil(initialStock / 8));
+}
+
+function createInitialLiveSim(
+  scenario: SimScenario,
+  scenarioIndex: number,
+  scenarioTotal: number,
+  nodes: Array<GraphNode & { x: number; y: number }>,
+  visOutAdj: Map<string, Array<{ edgeId: string; target: string }>>
+): LiveSimState {
+  const initialStocks: Record<string, number> = {};
+  const stocks: Record<string, number> = {};
+  const phases: Record<string, SimNodePhase> = {};
+
+  for (const n of nodes) {
+    initialStocks[n.id] = n.stock_actual;
+    stocks[n.id] = n.stock_actual;
+    phases[n.id] = "idle";
+  }
+
+  for (const rootId of scenario.roots) {
+    if ((stocks[rootId] ?? 0) > 0) {
+      phases[rootId] = "draining";
+    } else {
+      phases[rootId] = "depleted";
+    }
+  }
+
+  const activeEdges = new Set<string>();
+  const drainingEdges = new Set<string>();
+
+  // Propagar de inmediato si alguna raíz ya arrancó en 0
+  let changedZero = true;
+  while (changedZero) {
+    changedZero = false;
+    for (const u of Object.keys(phases)) {
+      if (phases[u] === "depleted") {
+        for (const edge of visOutAdj.get(u) || []) {
+          activeEdges.add(edge.edgeId);
+          if (phases[edge.target] === "idle") {
+            if ((stocks[edge.target] ?? 0) > 0) {
+              phases[edge.target] = "draining";
+            } else {
+              phases[edge.target] = "depleted";
+              changedZero = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const u of Object.keys(phases)) {
+    if (phases[u] === "draining") {
+      for (const edge of visOutAdj.get(u) || []) {
+        if (!activeEdges.has(edge.edgeId)) {
+          drainingEdges.add(edge.edgeId);
+        }
+      }
+    }
+  }
+
+  const hasDraining = Object.values(phases).some((p) => p === "draining");
+
+  return {
+    scenarioIndex,
+    scenarioTotal,
+    scenarioLabel: scenario.label,
+    roots: scenario.roots,
+    reachableNodes: scenario.reachableNodes,
+    tick: 0,
+    running: hasDraining,
+    finished: !hasDraining,
+    stocks,
+    initialStocks,
+    phases,
+    activeEdges,
+    drainingEdges,
+  };
+}
+
+function advanceLiveSim(
+  prev: LiveSimState,
+  visOutAdj: Map<string, Array<{ edgeId: string; target: string }>>
+): LiveSimState {
+  if (!prev.running) return prev;
+
+  const stocks: Record<string, number> = { ...prev.stocks };
+  const phases: Record<string, SimNodePhase> = { ...prev.phases };
+
+  // 1. Bajar stock de todos los nodos actualmente en fase "draining"
+  for (const id of Object.keys(phases)) {
+    if (phases[id] === "draining") {
+      const dec = stepForStock(prev.initialStocks[id] ?? stocks[id] ?? 1);
+      const nextVal = Math.max(0, (stocks[id] ?? 0) - dec);
+      stocks[id] = nextVal;
+      if (nextVal === 0) {
+        phases[id] = "depleted";
+      }
+    }
+  }
+
+  // 2. Propagar cascada desde nodos en 0 ("depleted") hacia puentes y dependientes
+  const activeEdges = new Set<string>();
+  const drainingEdges = new Set<string>();
+
+  let changedZero = true;
+  while (changedZero) {
+    changedZero = false;
+    for (const u of Object.keys(phases)) {
+      if (phases[u] === "depleted") {
+        for (const edge of visOutAdj.get(u) || []) {
+          activeEdges.add(edge.edgeId);
+          if (phases[edge.target] === "idle") {
+            if ((stocks[edge.target] ?? 0) > 0) {
+              phases[edge.target] = "draining";
+            } else {
+              phases[edge.target] = "depleted";
+              changedZero = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const u of Object.keys(phases)) {
+    if (phases[u] === "draining") {
+      for (const edge of visOutAdj.get(u) || []) {
+        if (!activeEdges.has(edge.edgeId)) {
+          drainingEdges.add(edge.edgeId);
+        }
+      }
+    }
+  }
+
+  const hasDraining = Object.values(phases).some((p) => p === "draining");
+
+  return {
+    ...prev,
+    tick: prev.tick + 1,
+    running: hasDraining,
+    finished: !hasDraining,
+    stocks,
+    phases,
+    activeEdges,
+    drainingEdges,
+  };
+}
 
 const DISMISSED_MDM_KEY = "kronos_mdm_dismissed_pairs";
 
@@ -127,12 +302,12 @@ export function ImpactGraphView({
   // Datos
   const [graphData, setGraphData] = useState<OperationalGraphResponse | null>(null);
   const [whatIfData, setWhatIfData] = useState<GraphWhatIfResponse | null>(null);
-  const [failureData, setFailureData] = useState<GraphFailureResponse | null>(null);
+  const [liveSim, setLiveSim] = useState<LiveSimState | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string>("");
+  const userPickedNodeRef = useRef<boolean>(false);
   const [dismissedPairs, setDismissedPairs] = useState<string[]>(loadDismissedPairs);
   const [mergingKey, setMergingKey] = useState<string | null>(null);
   const [savingScenario, setSavingScenario] = useState<boolean>(false);
-  const [simBusy, setSimBusy] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
 
@@ -228,13 +403,11 @@ export function ImpactGraphView({
             sourceY: number;
             targetX: number;
             targetY: number;
-            activeFailure: boolean;
           }
         >,
       };
     }
 
-    const activeEdgeSet = new Set(failureData?.highlighted_edges || []);
     const visibleNodes =
       highlightSet.size > 0 && !focusSku
         ? graphData.nodes.filter((n) => highlightSet.has(n.material_id))
@@ -328,18 +501,27 @@ export function ImpactGraphView({
           sourceY: pSrc.y,
           targetX: pDst.x,
           targetY: pDst.y,
-          activeFailure: activeEdgeSet.has(e.id),
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
     return { svgHeight, columns, nodes: positioned, edges: edgesOut };
-  }, [graphData, failureData, highlightSet, focusSku]);
+  }, [graphData, highlightSet, focusSku]);
 
   const selectedNode = useMemo(
     () => graphData?.nodes.find((n) => n.id === selectedNodeId) || null,
     [graphData, selectedNodeId]
   );
+
+  const visOutAdj = useMemo(() => {
+    const map = new Map<string, Array<{ edgeId: string; target: string }>>();
+    for (const e of layout.edges) {
+      const list = map.get(e.source) || [];
+      list.push({ edgeId: e.id, target: e.target });
+      map.set(e.source, list);
+    }
+    return map;
+  }, [layout.edges]);
 
   const edgePairSet = useMemo(() => {
     const s = new Set<string>();
@@ -349,14 +531,101 @@ export function ImpactGraphView({
     return s;
   }, [layout.edges]);
 
-  const orderedEdges = useMemo(() => {
-    return [...layout.edges].sort((a, b) => Number(a.activeFailure) - Number(b.activeFailure));
-  }, [layout.edges]);
+  const simScenarios = useMemo<SimScenario[]>(() => {
+    if (layout.nodes.length === 0 || layout.edges.length === 0) return [];
 
-  const visibleFailureEdgeCount = useMemo(
-    () => layout.edges.filter((e) => e.activeFailure).length,
-    [layout.edges]
-  );
+    const collectDownstream = (roots: string[]): Set<string> => {
+      const visited = new Set<string>(roots);
+      const queue = [...roots];
+      while (queue.length > 0) {
+        const curr = queue.shift()!;
+        for (const edge of visOutAdj.get(curr) || []) {
+          if (!visited.has(edge.target)) {
+            visited.add(edge.target);
+            queue.push(edge.target);
+          }
+        }
+      }
+      return visited;
+    };
+
+    const withOut = layout.nodes.filter((n) => (visOutAdj.get(n.id)?.length || 0) > 0);
+    const col0 = withOut.filter((n) => n.outgoing_count > 0 && n.incoming_count === 0);
+    const baseCandidates = col0.length >= 2 ? col0 : withOut;
+
+    const ranked = [...baseCandidates].sort((a, b) => {
+      const aCrit = a.status === "critical" || a.status === "warning" ? 1 : 0;
+      const bCrit = b.status === "critical" || b.status === "warning" ? 1 : 0;
+      if (aCrit !== bCrit) return bCrit - aCrit;
+      const aPos = a.stock_actual > 0 ? 1 : 0;
+      const bPos = b.stock_actual > 0 ? 1 : 0;
+      if (aPos !== bPos) return bPos - aPos;
+      const aReach = collectDownstream([a.id]).size;
+      const bReach = collectDownstream([b.id]).size;
+      if (aReach !== bReach) return bReach - aReach;
+      return a.material_id.localeCompare(b.material_id);
+    });
+
+    if (ranked.length === 0) return [];
+
+    const scenarios: SimScenario[] = [];
+    const batchSize = ranked.length >= 6 ? 2 : Math.min(2, ranked.length);
+    for (let i = 0; i < ranked.length; i += batchSize) {
+      const slice = ranked.slice(i, i + batchSize);
+      if (slice.length === 1 && scenarios.length > 0 && ranked.length > 1) {
+        slice.push(ranked[0]);
+      }
+      const roots = slice.map((n) => n.id);
+      const label = slice.map((n) => n.material_id).join(" + ");
+      scenarios.push({
+        id: `sc-${i}`,
+        label,
+        roots,
+        reachableNodes: collectDownstream(roots),
+      });
+    }
+
+    if (ranked.length >= 4) {
+      const comboSlice = [ranked[0], ranked[2], ranked[Math.min(4, ranked.length - 1)]];
+      const comboRoots = Array.from(new Set(comboSlice.map((n) => n.id)));
+      const comboKey = comboRoots.slice().sort().join(",");
+      const alreadyExists = scenarios.some(
+        (s) => s.roots.slice().sort().join(",") === comboKey
+      );
+      if (!alreadyExists) {
+        scenarios.push({
+          id: "sc-combo",
+          label: comboRoots.map((id) => id.replace(/^SKU_/, "")).join(" + "),
+          roots: comboRoots,
+          reachableNodes: collectDownstream(comboRoots),
+        });
+      }
+    }
+
+    return scenarios;
+  }, [layout.nodes, layout.edges.length, visOutAdj]);
+
+  useEffect(() => {
+    setLiveSim(null);
+    userPickedNodeRef.current = false;
+  }, [whFilter, focusSku, relationFilter, onlyCritical, maxSkus, reloadNonce]);
+
+  useEffect(() => {
+    if (!liveSim?.running) return;
+    const timer = window.setInterval(() => {
+      setLiveSim((prev) => (prev && prev.running ? advanceLiveSim(prev, visOutAdj) : prev));
+    }, 750);
+    return () => window.clearInterval(timer);
+  }, [liveSim?.running, visOutAdj]);
+
+  const orderedEdges = useMemo(() => {
+    if (!liveSim) return layout.edges;
+    return [...layout.edges].sort((a, b) => {
+      const score = (id: string) =>
+        liveSim.activeEdges.has(id) ? 2 : liveSim.drainingEdges.has(id) ? 1 : 0;
+      return score(a.id) - score(b.id);
+    });
+  }, [layout.edges, liveSim]);
 
   const materialMap = useMemo(() => {
     const map = new Map<string, MaterialSummary>();
@@ -364,23 +633,38 @@ export function ImpactGraphView({
     return map;
   }, [materials]);
 
-  const handleSimulateFailure = async () => {
-    if (!selectedNode) return;
-    setSimBusy(true);
-    try {
-      const res = await simulateGraphFailure({
-        node_id: selectedNode.id,
-        mount_qty: mountQty,
-      });
-      setFailureData(res);
-      onNotify(
-        `Simulación en ${selectedNode.material_id}: ${res.blocked_materials_count} materiales bloqueados · ${res.missing_dependencies_count} faltantes.`
-      );
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : "No se pudo simular el impacto.");
-    } finally {
-      setSimBusy(false);
+  const handleTriggerSimulation = () => {
+    if (simScenarios.length === 0) {
+      onNotify("No hay nodos correlacionados visibles para simular.");
+      return;
     }
+
+    let nextIndex = liveSim ? (liveSim.scenarioIndex + 1) % simScenarios.length : 0;
+
+    if (!liveSim && userPickedNodeRef.current && selectedNodeId) {
+      const exactRootIdx = simScenarios.findIndex((s) => s.roots.includes(selectedNodeId));
+      const reachIdx = simScenarios.findIndex((s) => s.reachableNodes.has(selectedNodeId));
+      if (exactRootIdx >= 0) {
+        nextIndex = exactRootIdx;
+      } else if (reachIdx >= 0) {
+        nextIndex = reachIdx;
+      }
+    }
+    userPickedNodeRef.current = false;
+
+    const scenario = simScenarios[nextIndex];
+    const nextState = createInitialLiveSim(
+      scenario,
+      nextIndex,
+      simScenarios.length,
+      layout.nodes,
+      visOutAdj
+    );
+    setLiveSim(nextState);
+    if (scenario.roots[0]) {
+      setSelectedNodeId(scenario.roots[0]);
+    }
+    onNotify(`Simulación ${nextIndex + 1}/${simScenarios.length}: ${scenario.label}`);
   };
 
   const handleSaveScenario = async () => {
@@ -567,7 +851,7 @@ export function ImpactGraphView({
                 value={focusSku}
                 onChange={(e) => {
                   setFocusSku(e.target.value);
-                  setFailureData(null);
+                  setLiveSim(null);
                 }}
               >
                 <option value="">Vista general de correlaciones</option>
@@ -634,7 +918,7 @@ export function ImpactGraphView({
                   className="btn-secondary btn-sm"
                   onClick={() => {
                     setFocusSku("");
-                    setFailureData(null);
+                    setLiveSim(null);
                   }}
                 >
                   Ver mapa completo
@@ -680,7 +964,7 @@ export function ImpactGraphView({
                 onClick={() => {
                   setZoom(1);
                   setPan({ x: 0, y: 0 });
-                  setFailureData(null);
+                  setLiveSim(null);
                 }}
               >
                 Reiniciar
@@ -752,6 +1036,17 @@ export function ImpactGraphView({
                       >
                         <path d="M 0 1 L 10 5 L 0 9 z" fill="#EF4444" />
                       </marker>
+                      <marker
+                        id="corr-arrow-warn"
+                        viewBox="0 0 10 10"
+                        refX="8"
+                        refY="5"
+                        markerWidth="6"
+                        markerHeight="6"
+                        orient="auto-start-reverse"
+                      >
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#F97316" />
+                      </marker>
                     </defs>
 
                     <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
@@ -768,8 +1063,7 @@ export function ImpactGraphView({
                       ))}
 
                       {(() => {
-                        const hasActiveSim = Boolean(failureData);
-                        const activeNodeSet = new Set(Object.keys(failureData?.node_colors || {}));
+                        const hasActiveSim = Boolean(liveSim);
                         const nodeRadiusMap = new Map<string, number>();
                         for (const node of layout.nodes) {
                           const isCenterFocus = Boolean(focusSku && node.material_id === focusSku);
@@ -796,28 +1090,38 @@ export function ImpactGraphView({
                               const isSelectedEdge =
                                 selectedNode &&
                                 (e.source === selectedNode.id || e.target === selectedNode.id);
+                              const isLiveActive = Boolean(liveSim?.activeEdges.has(e.id));
+                              const isLiveDraining = Boolean(liveSim?.drainingEdges.has(e.id));
                               const edgeClass = hasActiveSim
-                                ? e.activeFailure
+                                ? isLiveActive
                                   ? "graph-edge is-failure-edge"
-                                  : "graph-edge is-dimmed"
+                                  : isLiveDraining
+                                    ? "graph-edge is-draining-edge"
+                                    : "graph-edge is-dimmed"
                                 : e.target_has_shortage
                                   ? "graph-edge is-shortage-edge"
                                   : isSelectedEdge
                                     ? "graph-edge is-selected-edge"
                                     : "graph-edge";
-                              const useAlertMarker = hasActiveSim
-                                ? e.activeFailure
-                                : e.target_has_shortage;
+                              const markerRef = hasActiveSim
+                                ? isLiveActive
+                                  ? "url(#corr-arrow-alert)"
+                                  : isLiveDraining
+                                    ? "url(#corr-arrow-warn)"
+                                    : "url(#corr-arrow)"
+                                : e.target_has_shortage
+                                  ? "url(#corr-arrow-alert)"
+                                  : "url(#corr-arrow)";
 
                               return (
                                 <g key={e.id}>
                                   <path
                                     d={dPath}
                                     fill="none"
-                                    markerEnd={useAlertMarker ? "url(#corr-arrow-alert)" : "url(#corr-arrow)"}
+                                    markerEnd={markerRef}
                                     className={edgeClass}
                                   />
-                                  {(focusSku || isSelectedEdge || (hasActiveSim && e.activeFailure)) && (
+                                  {(focusSku || isSelectedEdge || isLiveActive || isLiveDraining) && (
                                     <text
                                       x={midX}
                                       y={midY}
@@ -833,11 +1137,18 @@ export function ImpactGraphView({
 
                             {layout.nodes.map((n) => {
                               const isSelected = n.id === selectedNodeId;
-                              const failColor = failureData?.node_colors?.[n.id];
-                              const fillColor = failColor || n.status_color;
                               const radius = nodeRadiusMap.get(n.id) ?? 14;
-                              const isDimmed = hasActiveSim && !activeNodeSet.has(n.id);
-                              const isFailureOrigin = failureData?.origin_node_id === n.id;
+                              const simPhase = liveSim?.phases[n.id];
+                              const simStock = liveSim ? (liveSim.stocks[n.id] ?? n.stock_actual) : n.stock_actual;
+                              const isReachable = liveSim ? liveSim.reachableNodes.has(n.id) : true;
+                              const isDimmed = hasActiveSim && !isReachable;
+                              const isDraining = hasActiveSim && simPhase === "draining";
+                              const isDepleted = hasActiveSim && simPhase === "depleted";
+                              const fillColor = isDepleted
+                                ? "#EF4444"
+                                : isDraining
+                                  ? "#F97316"
+                                  : n.status_color;
                               const shortName =
                                 n.title.length > 28 ? `${n.title.slice(0, 26)}…` : n.title;
 
@@ -850,21 +1161,31 @@ export function ImpactGraphView({
                                   }`.trim()}
                                   onClick={(ev) => {
                                     ev.stopPropagation();
+                                    userPickedNodeRef.current = true;
                                     setSelectedNodeId(n.id);
-                                    setFailureData(null);
+                                    setLiveSim(null);
                                   }}
                                   onDoubleClick={(ev) => {
                                     ev.stopPropagation();
                                     setFocusSku(n.material_id);
-                                    setFailureData(null);
+                                    setLiveSim(null);
                                   }}
                                 >
-                                  {hasActiveSim && failColor && (
+                                  {isDraining && (
                                     <circle
-                                      r={radius + (isFailureOrigin ? 7 : 5)}
+                                      r={radius + 6}
                                       fill="none"
-                                      stroke={failColor}
-                                      strokeWidth={isFailureOrigin ? 2.4 : 1.8}
+                                      stroke="#F97316"
+                                      strokeWidth={2.2}
+                                      className="node-pulse-ring"
+                                    />
+                                  )}
+                                  {isDepleted && (
+                                    <circle
+                                      r={radius + 6}
+                                      fill="none"
+                                      stroke="#EF4444"
+                                      strokeWidth={2.5}
                                     />
                                   )}
                                   {!hasActiveSim && !n.kit_ready && n.outgoing_count > 0 && (
@@ -883,8 +1204,18 @@ export function ImpactGraphView({
                                     strokeWidth={isSelected ? 3.2 : 2}
                                   />
                                   <text y={4} textAnchor="middle" className="graph-node-stock">
-                                    {n.stock_actual}
+                                    {simStock}
                                   </text>
+                                  {(isDraining || (isDepleted && n.stock_actual > 0)) && (
+                                    <text
+                                      x={radius + 7}
+                                      y={4}
+                                      textAnchor="start"
+                                      className={`graph-node-delta ${isDepleted ? "is-zero" : ""}`}
+                                    >
+                                      {isDraining ? `↓ ${n.stock_actual}→${simStock}` : "0"}
+                                    </text>
+                                  )}
                                   <text y={radius + 14} textAnchor="middle" className="graph-node-label">
                                     {n.label} · {shortName}
                                   </text>
@@ -901,53 +1232,71 @@ export function ImpactGraphView({
             </section>
 
             <aside className="panel graph-inspector-panel" aria-label="Simulador de impacto">
-              {!selectedNode ? (
-                <div className="graph-inspector-body">
-                  <p className="panel-meta" style={{ margin: 0 }}>
-                    Haz clic en un material del grafo para simular su impacto.
-                  </p>
-                  <button type="button" className="btn-primary graph-sim-btn" disabled>
-                    Simular impacto
-                  </button>
-                </div>
-              ) : (
-                <div className="graph-inspector-body">
+              <div className="graph-inspector-body">
+                {liveSim ? (
+                  <div className="graph-inspector-head">
+                    <div>
+                      <span className="mono-tag">
+                        Escenario {liveSim.scenarioIndex + 1} de {liveSim.scenarioTotal}
+                      </span>
+                      <h3>{liveSim.scenarioLabel}</h3>
+                    </div>
+                  </div>
+                ) : selectedNode ? (
                   <div className="graph-inspector-head">
                     <div>
                       <span className="mono-tag">{selectedNode.label}</span>
                       <h3>{selectedNode.title}</h3>
                     </div>
                   </div>
+                ) : (
+                  <p className="panel-meta" style={{ margin: 0 }}>
+                    Simulación de cascada entre materiales.
+                  </p>
+                )}
 
-                  <button
-                    type="button"
-                    className="btn-primary graph-sim-btn"
-                    disabled={simBusy}
-                    onClick={() => void handleSimulateFailure()}
-                  >
-                    {simBusy ? "Simulando..." : "Simular impacto"}
-                  </button>
+                <button
+                  type="button"
+                  className="btn-primary graph-sim-btn"
+                  disabled={simScenarios.length === 0}
+                  onClick={handleTriggerSimulation}
+                >
+                  {liveSim ? "Siguiente simulación" : "Simular impacto"}
+                </button>
 
-                  {failureData && (
-                    <div className="impact-alert is-danger">
+                {liveSim && (() => {
+                  const rootsDepleted = liveSim.roots.filter(
+                    (id) => liveSim.phases[id] === "depleted"
+                  ).length;
+                  const downImpacted = Array.from(liveSim.reachableNodes).filter(
+                    (id) =>
+                      !liveSim.roots.includes(id) &&
+                      (liveSim.phases[id] === "draining" || liveSim.phases[id] === "depleted")
+                  ).length;
+                  return (
+                    <div className="impact-alert is-danger graph-sim-live-box">
                       <strong>
-                        {visibleFailureEdgeCount} líneas impactadas ·{" "}
-                        {failureData.blocked_materials_count} materiales bloqueados ·{" "}
-                        {failureData.missing_dependencies_count} faltantes
+                        {liveSim.running
+                          ? `Paso ${liveSim.tick} · Simulando caída de stock`
+                          : "Cascada completada"}
                       </strong>
-                      <div style={{ marginTop: 6 }}>{failureData.recommended_action}</div>
+                      <div className="panel-meta" style={{ marginTop: 4 }}>
+                        Principales en 0: <b>{rootsDepleted}/{liveSim.roots.length}</b> ·
+                        Puentes/dependientes afectados: <b>{downImpacted}</b> ·
+                        Líneas activas: <b>{liveSim.activeEdges.size}</b>
+                      </div>
                       <button
                         type="button"
                         className="btn-secondary btn-sm"
                         style={{ marginTop: 10 }}
-                        onClick={() => setFailureData(null)}
+                        onClick={() => setLiveSim(null)}
                       >
-                        Limpiar simulación
+                        Reiniciar
                       </button>
                     </div>
-                  )}
-                </div>
-              )}
+                  );
+                })()}
+              </div>
             </aside>
           </div>
         </>
