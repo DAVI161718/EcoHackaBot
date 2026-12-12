@@ -204,13 +204,10 @@ export function OrdersScenariosView({
                 ) : (
                   scenarios.map((sc) => {
                     const delay = sc.params.delay_days ?? 0;
-                    const cap = sc.params.budget_cap_cop
-                      ? formatCop(Number(sc.params.budget_cap_cop))
-                      : "Ilimitado";
+                    const mountQty = sc.params.mount_qty ?? 1;
                     const crit = sc.result_summary.sim_critical_skus ?? "-";
-                    const used = sc.result_summary.budget_used_cop
-                      ? formatCop(Number(sc.result_summary.budget_used_cop))
-                      : "-";
+                    const ready = sc.result_summary.ready_kits_count;
+                    const blocked = sc.result_summary.blocked_kits_count;
                     return (
                       <tr key={sc.sim_id}>
                         <td className="td-card-title" data-label="ID / Fecha">
@@ -221,10 +218,13 @@ export function OrdersScenariosView({
                           <span className="matrix-tag">{sc.tipo_escenario}</span>
                         </td>
                         <td data-label="Parámetros">
-                          Retraso +{String(delay)}d · Cap: {cap}
+                          Retraso +{String(delay)}d · Montaje ×{String(mountQty)}
                         </td>
                         <td data-label="Resultado">
-                          Críticos: <strong>{String(crit)}</strong> · Usado: <strong>{used}</strong>
+                          Críticos: <strong>{String(crit)}</strong>
+                          {ready !== undefined && blocked !== undefined
+                            ? ` · Listos: ${String(ready)} / Bloqueados: ${String(blocked)}`
+                            : ""}
                         </td>
                         <td data-label="Responsable">{sc.responsible_user}</td>
                         <td data-label="Decisión">{sc.human_decision}</td>

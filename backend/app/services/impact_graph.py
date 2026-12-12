@@ -1,422 +1,130 @@
-"""Motor de Grafo de Impacto Operativo Multicapa, IRC/RAO, Simulador What-If y Cascada de Fallas."""
+"""Motor de Grafo de Correlación entre Materiales, Dependencias de Montaje y Simulación Operativa."""
 from __future__ import annotations
 
 from collections import deque
 from datetime import datetime, timezone
 import json
 import math
-from pathlib import Path
 import re
 import sqlite3
 import time
 from typing import Any
 
-from app.db import get_active_dataset, list_materials
+from app.db import get_active_dataset, get_material, list_materials
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-EPA_CACHE_PATH = REPO_ROOT / "data" / "open_data_epa_cache.json"
-ELECTRICITY_TARIFF_COP_KWH = 857.0
-
-# ---------------------------------------------------------------------------
-# Catálogo determinista de Procesos, Máquinas SAP PM, Dependencias y Mamonal
-# ---------------------------------------------------------------------------
-PROCESS_DEFINITIONS: list[dict[str, Any]] = [
-    {
-        "process_id": "PROC_CRUDO",
-        "name": "Destilación Atmosférica y Vacío (Crudo)",
-        "costo_parada_hora_cop": 48_000_000.0,
-        "consumo_kw": 1450.0,
-        "factor_transicion_energetica": 1.00,
-        "tag": "U-200",
-    },
-    {
-        "process_id": "PROC_HDT",
-        "name": "Hidrotratamiento (HDT)",
-        "costo_parada_hora_cop": 36_000_000.0,
-        "consumo_kw": 1120.0,
-        "factor_transicion_energetica": 1.00,
-        "tag": "U-300",
-    },
-    {
-        "process_id": "PROC_FCC",
-        "name": "Craqueo Catalítico Fluidizado (FCC)",
-        "costo_parada_hora_cop": 62_000_000.0,
-        "consumo_kw": 1850.0,
-        "factor_transicion_energetica": 1.00,
-        "tag": "U-400",
-    },
-    {
-        "process_id": "PROC_AZUFRE",
-        "name": "Peletizado Húmedo de Azufre (Reficar 2026)",
-        "costo_parada_hora_cop": 29_000_000.0,
-        "consumo_kw": 820.0,
-        "factor_transicion_energetica": 1.15,
-        "tag": "U-600",
-    },
-    {
-        "process_id": "PROC_SERVICIOS",
-        "name": "Servicios Industriales (Vapor, Aire y Energía)",
-        "costo_parada_hora_cop": 41_000_000.0,
-        "consumo_kw": 2100.0,
-        "factor_transicion_energetica": 1.15,
-        "tag": "U-700",
-    },
-    {
-        "process_id": "PROC_H2",
-        "name": "Piloto Hidrógeno Verde y Descarbonización",
-        "costo_parada_hora_cop": 24_000_000.0,
-        "consumo_kw": 960.0,
-        "factor_transicion_energetica": 1.25,
-        "tag": "U-500",
-    },
-]
-
-MACHINE_DEFINITIONS: list[dict[str, Any]] = [
-    {
-        "asset_id": "MAQ_P201A",
-        "tag_equipo": "P-201A",
-        "nombre_equipo": "Bomba Carga Crudo Principal P-201A",
-        "unidad_proceso": "PROC_CRUDO",
-        "familia_equipo": "Bombas API 610",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 22_000_000.0,
-        "consumo_kw": 420.0,
-        "mtbf_nominal_horas": 7200,
-        "factor_sobrecarga": 1.12,
-        "factor_transicion_energetica": 1.00,
-        "fecha_ultimo_mant": "2026-07-14",
-        "horas_operacion_desde_mant": 4100,
-        "costo_base_pm_cop": 18_500_000.0,
-        "costo_mano_obra_mes_cop": 9_200_000.0,
-    },
-    {
-        "asset_id": "MAQ_P201B",
-        "tag_equipo": "P-201B",
-        "nombre_equipo": "Bomba Carga Crudo Respaldo P-201B (N+1)",
-        "unidad_proceso": "PROC_CRUDO",
-        "familia_equipo": "Bombas API 610",
-        "criticidad_ram": "Esencial",
-        "costo_parada_hora_cop": 16_000_000.0,
-        "consumo_kw": 410.0,
-        "mtbf_nominal_horas": 7400,
-        "factor_sobrecarga": 1.00,
-        "factor_transicion_energetica": 1.00,
-        "fecha_ultimo_mant": "2026-09-02",
-        "horas_operacion_desde_mant": 2400,
-        "costo_base_pm_cop": 16_000_000.0,
-        "costo_mano_obra_mes_cop": 8_000_000.0,
-    },
-    {
-        "asset_id": "MAQ_E402",
-        "tag_equipo": "E-402",
-        "nombre_equipo": "Intercambiador de Carga Crudo/HDT E-402",
-        "unidad_proceso": "PROC_CRUDO",
-        "familia_equipo": "Intercambiadores",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 28_000_000.0,
-        "consumo_kw": 260.0,
-        "mtbf_nominal_horas": 8800,
-        "factor_sobrecarga": 1.08,
-        "factor_transicion_energetica": 1.00,
-        "fecha_ultimo_mant": "2026-06-18",
-        "horas_operacion_desde_mant": 4800,
-        "costo_base_pm_cop": 24_000_000.0,
-        "costo_mano_obra_mes_cop": 10_500_000.0,
-    },
-    {
-        "asset_id": "MAQ_V104",
-        "tag_equipo": "V-104",
-        "nombre_equipo": "Válvula Control Cabeza HDT V-104",
-        "unidad_proceso": "PROC_HDT",
-        "familia_equipo": "Válvulas de Control",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 24_000_000.0,
-        "consumo_kw": 75.0,
-        "mtbf_nominal_horas": 6500,
-        "factor_sobrecarga": 1.15,
-        "factor_transicion_energetica": 1.00,
-        "fecha_ultimo_mant": "2026-05-20",
-        "horas_operacion_desde_mant": 5100,
-        "costo_base_pm_cop": 14_200_000.0,
-        "costo_mano_obra_mes_cop": 7_100_000.0,
-    },
-    {
-        "asset_id": "MAQ_K301",
-        "tag_equipo": "K-301",
-        "nombre_equipo": "Compresor Principal Reciclo HDT K-301",
-        "unidad_proceso": "PROC_HDT",
-        "familia_equipo": "Compresores",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 34_000_000.0,
-        "consumo_kw": 890.0,
-        "mtbf_nominal_horas": 8000,
-        "factor_sobrecarga": 1.18,
-        "factor_transicion_energetica": 1.00,
-        "fecha_ultimo_mant": "2026-04-28",
-        "horas_operacion_desde_mant": 5900,
-        "costo_base_pm_cop": 36_000_000.0,
-        "costo_mano_obra_mes_cop": 14_000_000.0,
-    },
-    {
-        "asset_id": "MAQ_FCC_R1",
-        "tag_equipo": "R-301",
-        "nombre_equipo": "Soplador Regenerador Catalizador R-301",
-        "unidad_proceso": "PROC_FCC",
-        "familia_equipo": "Turbomaquinaria FCC",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 45_000_000.0,
-        "consumo_kw": 1240.0,
-        "mtbf_nominal_horas": 7800,
-        "factor_sobrecarga": 1.15,
-        "factor_transicion_energetica": 1.00,
-        "fecha_ultimo_mant": "2026-06-05",
-        "horas_operacion_desde_mant": 5300,
-        "costo_base_pm_cop": 42_000_000.0,
-        "costo_mano_obra_mes_cop": 16_000_000.0,
-    },
-    {
-        "asset_id": "MAQ_V305",
-        "tag_equipo": "V-305",
-        "nombre_equipo": "Válvula Deslizante Regenerador FCC V-305",
-        "unidad_proceso": "PROC_FCC",
-        "familia_equipo": "Válvulas Críticas",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 38_000_000.0,
-        "consumo_kw": 110.0,
-        "mtbf_nominal_horas": 6200,
-        "factor_sobrecarga": 1.20,
-        "factor_transicion_energetica": 1.00,
-        "fecha_ultimo_mant": "2026-05-12",
-        "horas_operacion_desde_mant": 4950,
-        "costo_base_pm_cop": 22_000_000.0,
-        "costo_mano_obra_mes_cop": 9_500_000.0,
-    },
-    {
-        "asset_id": "MAQ_PZ601",
-        "tag_equipo": "PZ-601",
-        "nombre_equipo": "Unidad Peletizado Húmedo de Azufre PZ-601",
-        "unidad_proceso": "PROC_AZUFRE",
-        "familia_equipo": "Peletizado Azufre",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 29_000_000.0,
-        "consumo_kw": 620.0,
-        "mtbf_nominal_horas": 6000,
-        "factor_sobrecarga": 1.10,
-        "factor_transicion_energetica": 1.15,
-        "fecha_ultimo_mant": "2026-08-19",
-        "horas_operacion_desde_mant": 3100,
-        "costo_base_pm_cop": 21_000_000.0,
-        "costo_mano_obra_mes_cop": 9_800_000.0,
-    },
-    {
-        "asset_id": "MAQ_M701",
-        "tag_equipo": "M-701",
-        "nombre_equipo": "Motor Crítico Subestación / Vapor M-701",
-        "unidad_proceso": "PROC_SERVICIOS",
-        "familia_equipo": "Potencia Eléctrica",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 31_000_000.0,
-        "consumo_kw": 1350.0,
-        "mtbf_nominal_horas": 9000,
-        "factor_sobrecarga": 1.10,
-        "factor_transicion_energetica": 1.15,
-        "fecha_ultimo_mant": "2026-07-01",
-        "horas_operacion_desde_mant": 4200,
-        "costo_base_pm_cop": 19_500_000.0,
-        "costo_mano_obra_mes_cop": 8_600_000.0,
-    },
-    {
-        "asset_id": "MAQ_B304",
-        "tag_equipo": "B-304",
-        "nombre_equipo": "Aeroenfriador Servicios Auxiliares B-304",
-        "unidad_proceso": "PROC_SERVICIOS",
-        "familia_equipo": "Transferencia Térmica",
-        "criticidad_ram": "Esencial",
-        "costo_parada_hora_cop": 14_500_000.0,
-        "consumo_kw": 380.0,
-        "mtbf_nominal_horas": 7000,
-        "factor_sobrecarga": 1.05,
-        "factor_transicion_energetica": 1.15,
-        "fecha_ultimo_mant": "2026-09-18",
-        "horas_operacion_desde_mant": 2150,
-        "costo_base_pm_cop": 11_000_000.0,
-        "costo_mano_obra_mes_cop": 5_400_000.0,
-    },
-    {
-        "asset_id": "MAQ_EL501",
-        "tag_equipo": "EL-501",
-        "nombre_equipo": "Electrolizador Hidrógeno Verde EL-501",
-        "unidad_proceso": "PROC_H2",
-        "familia_equipo": "Hidrógeno Verde",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 20_000_000.0,
-        "consumo_kw": 680.0,
-        "mtbf_nominal_horas": 5800,
-        "factor_sobrecarga": 1.08,
-        "factor_transicion_energetica": 1.25,
-        "fecha_ultimo_mant": "2026-08-05",
-        "horas_operacion_desde_mant": 3400,
-        "costo_base_pm_cop": 26_000_000.0,
-        "costo_mano_obra_mes_cop": 11_200_000.0,
-    },
-    {
-        "asset_id": "MAQ_C502",
-        "tag_equipo": "C-502",
-        "nombre_equipo": "Compresor H2 Alta Presión & Microrred C-502",
-        "unidad_proceso": "PROC_H2",
-        "familia_equipo": "Hidrógeno Verde",
-        "criticidad_ram": "Vital",
-        "costo_parada_hora_cop": 18_500_000.0,
-        "consumo_kw": 440.0,
-        "mtbf_nominal_horas": 6100,
-        "factor_sobrecarga": 1.10,
-        "factor_transicion_energetica": 1.25,
-        "fecha_ultimo_mant": "2026-07-22",
-        "horas_operacion_desde_mant": 3700,
-        "costo_base_pm_cop": 23_000_000.0,
-        "costo_mano_obra_mes_cop": 9_900_000.0,
-    },
-]
-
-DEPENDENCY_DEFINITIONS: list[tuple[str, str, str, str, str, float, str]] = [
-    ("MAQUINA", "MAQ_P201A", "PROCESO", "PROC_CRUDO", "REDUNDANTE_N1", 25.0, "Bombeo principal crudo con respaldo P-201B"),
-    ("MAQUINA", "MAQ_P201B", "PROCESO", "PROC_CRUDO", "REDUNDANTE_N1", 25.0, "Bomba respaldo N+1 de carga a Crudo"),
-    ("MAQUINA", "MAQ_E402", "PROCESO", "PROC_CRUDO", "SERIE_BLOQUEANTE", 100.0, "Precalentamiento crudo indispensable en serie"),
-    ("MAQUINA", "MAQ_E402", "MAQUINA", "MAQ_K301", "APOYO_AUXILIAR", 20.0, "Carga térmica alimenta sección HDT"),
-    ("MAQUINA", "MAQ_V104", "PROCESO", "PROC_HDT", "SERIE_BLOQUEANTE", 100.0, "Control de presión de cabeza HDT"),
-    ("MAQUINA", "MAQ_K301", "PROCESO", "PROC_HDT", "SERIE_BLOQUEANTE", 100.0, "Reciclo de hidrógeno crítico para HDT"),
-    ("MAQUINA", "MAQ_K301", "PROCESO", "PROC_FCC", "APOYO_AUXILIAR", 18.0, "Alimentación hidrotratada hacia FCC"),
-    ("MAQUINA", "MAQ_V305", "MAQUINA", "MAQ_FCC_R1", "SERIE_BLOQUEANTE", 100.0, "Control flujo catalizador hacia regenerador"),
-    ("MAQUINA", "MAQ_FCC_R1", "PROCESO", "PROC_FCC", "SERIE_BLOQUEANTE", 100.0, "Regeneración continua del catalizador FCC"),
-    ("MAQUINA", "MAQ_PZ601", "PROCESO", "PROC_AZUFRE", "SERIE_BLOQUEANTE", 100.0, "Formación y solidificación de azufre húmedo"),
-    ("MAQUINA", "MAQ_M701", "PROCESO", "PROC_SERVICIOS", "SERIE_BLOQUEANTE", 100.0, "Suministro eléctrico y vapor de servicios"),
-    ("MAQUINA", "MAQ_M701", "MAQUINA", "MAQ_PZ601", "APOYO_AUXILIAR", 22.0, "Alimentación vapor y potencia a peletizado"),
-    ("MAQUINA", "MAQ_B304", "PROCESO", "PROC_SERVICIOS", "APOYO_AUXILIAR", 15.0, "Disipación térmica auxiliar servicios"),
-    ("MAQUINA", "MAQ_EL501", "MAQUINA", "MAQ_C502", "SERIE_BLOQUEANTE", 100.0, "Generación H2 verde alimenta compresor"),
-    ("MAQUINA", "MAQ_C502", "PROCESO", "PROC_H2", "SERIE_BLOQUEANTE", 100.0, "Compresión y entrega de H2 verde"),
-]
-
-MAMONAL_SUPPLIERS: list[tuple[str, str, str, list[str], str, int, int, float, int]] = [
-    ("SUP_MAM_01", "Astillero Naval Mamonal S.A.S.", "ASTILLERO", ["Rotación y Transmisión", "Transferencia Térmica", "Potencia Eléctrica y Auxiliares"], "ISO 9001, API 610", 9, 30, 0.94, 1),
-    ("SUP_MAM_02", "Metalmecánica Bolívar PQP", "MAMONAL", ["Sellado y Contención", "Control y Regulación de Flujo", "Potencia Eléctrica y Auxiliares"], "ISO 9001, ASME VIII", 7, 45, 0.92, 1),
-    ("SUP_MAM_03", "Sellos & Elastómeros Cartagena", "MAMONAL", ["Sellado y Contención"], "ISO 9001, API 682", 6, 60, 0.95, 1),
-    ("SUP_MAM_04", "Mecanizados del Caribe S.A.S.", "MAMONAL", ["Rotación y Transmisión", "Control y Regulación de Flujo"], "ISO 9001", 8, 35, 0.91, 1),
-    ("SUP_MAM_05", "Hidráulica Industrial Bahía", "CARTAGENA", ["Control y Regulación de Flujo", "Sellado y Contención"], "ISO 9001, ISO 4413", 10, 28, 0.89, 1),
-    ("SUP_MAM_06", "Aceros y Bridas de Mamonal", "MAMONAL", ["Potencia Eléctrica y Auxiliares", "Transferencia Térmica"], "ASTM/ASME, ISO 9001", 5, 80, 0.96, 1),
-    ("SUP_MAM_07", "Intercambiadores & Calderería CTG", "MAMONAL", ["Transferencia Térmica"], "ASME VIII, TEMA", 12, 16, 0.90, 1),
-    ("SUP_MAM_08", "Automatización y Lazos Caribe", "CARTAGENA", ["Instrumentación y Protección"], "ISO 9001, ISA-84", 11, 24, 0.88, 1),
-    ("SUP_MAM_09", "Electrobobinados Industrial Bolívar", "MAMONAL", ["Potencia Eléctrica y Auxiliares"], "IEEE, ISO 9001", 9, 20, 0.93, 1),
-    ("SUP_MAM_10", "Turbos & Rodamientos Cartagena", "MAMONAL", ["Rotación y Transmisión"], "ISO 9001, ISO 1940", 7, 40, 0.92, 1),
-    ("SUP_MAM_11", "Válvulas & Actuadores del Norte", "CARTAGENA", ["Control y Regulación de Flujo"], "API 598, ISO 9001", 11, 22, 0.90, 1),
-    ("SUP_MAM_12", "Soldaduras Especiales C5-M", "ASTILLERO", ["Transferencia Térmica", "Potencia Eléctrica y Auxiliares"], "ISO 12944 C5-M, AWS", 8, 32, 0.94, 1),
-    ("SUP_MAM_13", "Instrumentos & Protección Bahía", "CARTAGENA", ["Instrumentación y Protección"], "ATEX/IECEx, ISO 9001", 14, 18, 0.87, 1),
-    ("SUP_MAM_14", "Empaquetaduras Espirometálicas CTG", "MAMONAL", ["Sellado y Contención", "Transferencia Térmica"], "API 601, ISO 9001", 5, 90, 0.96, 1),
-    ("SUP_MAM_15", "Clúster Astillero Metalmecánico 4IR", "ASTILLERO", ["Rotación y Transmisión", "Control y Regulación de Flujo", "Potencia Eléctrica y Auxiliares"], "ISO 9001, ISO 55000", 10, 50, 0.91, 1),
-]
-
-FUNCTIONAL_TEMPLATES: dict[str, dict[str, str]] = {
-    "Sellado y Contención": {
-        "funcion_fisica": "Contiene fluidos presurizados entre eje rotativo/brida y carcasa evitando fugas de hidrocarburo o gas.",
-        "modo_falla_principal": "Desgaste abrasivo de caras de sello y cristalización de elastómeros por salinidad marina C5-M.",
-        "importancia_flujo": "BLOQUEANTE_TOTAL",
-    },
-    "Rotación y Transmisión": {
-        "funcion_fisica": "Soporta cargas radiales y axiales del rotor manteniendo alineación dinámica bajo operación continua.",
-        "modo_falla_principal": "Fatiga de pistas, corrosión por humedad salina y gripado por vibración o pérdida de película lubricante.",
-        "importancia_flujo": "BLOQUEANTE_TOTAL",
-    },
-    "Control y Regulación de Flujo": {
-        "funcion_fisica": "Modula presión, caudal y corte seguro de corrientes de proceso mediante actuadores e internos calibrados.",
-        "modo_falla_principal": "Erosión en asiento/obturador, histéresis del posicionador o corrosión del diafragma neumático.",
-        "importancia_flujo": "BLOQUEANTE_TOTAL",
-    },
-    "Transferencia Térmica": {
-        "funcion_fisica": "Intercambia energía térmica entre corrientes de proceso garantizando temperatura óptima sin coquificación.",
-        "modo_falla_principal": "Ensuciamiento, picadura por cloruros (C5-M) o fuga en empaquetaduras espirometálicas.",
-        "importancia_flujo": "DEGRADA_CAPACIDAD",
-    },
-    "Instrumentación y Protección": {
-        "funcion_fisica": "Mide variables críticas de lazo (presión, vibración, gas, temperatura) y dispara enclavamientos de seguridad ESD.",
-        "modo_falla_principal": "Deriva de calibración, falla de tarjeta electrónica por corrosión ambiental o pérdida de lazo 4-20 mA.",
-        "importancia_flujo": "PROTECCION_SEGURIDAD",
-    },
-    "Potencia Eléctrica y Auxiliares": {
-        "funcion_fisica": "Entrega torque motriz, ventilación forzada y soporte mecánico estructural a unidades de proceso y servicios.",
-        "modo_falla_principal": "Sobrecalentamiento de aislamiento, corrosión en bornes C5-M o fatiga mecánica en sujeciones.",
-        "importancia_flujo": "AUXILIAR",
-    },
+RELATION_LABELS: dict[str, str] = {
+    "MONTAJE_CONJUNTO": "Requiere para montaje",
+    "COMPLEMENTO_MANTENIMIENTO": "Complemento mantenimiento",
+    "EQUIPO_COMPARTIDO": "Mismo equipo / sistema",
+    "SUSTITUTO_TECNICO": "Sustituto técnico",
 }
+
+ROLE_LABELS: dict[str, str] = {
+    "TUBERIA_CONDUCCION": "Tubería / Conducción",
+    "VALVULA": "Válvula / Control de Flujo",
+    "BOMBA": "Bomba / Impulsión",
+    "MOTOR_ROTATIVO": "Motor / Compresor / Ventilador",
+    "ACTUADOR": "Actuador / Accionamiento",
+    "FIJACION": "Tornillería / Fijación",
+    "SELLO_JUNTA": "Sello / Junta / Empaque",
+    "RODAMIENTO_ACOPLE": "Rodamiento / Acople",
+    "INSTRUMENTO_CONTROL": "Instrumentación / Protección",
+    "FILTRO_CONSUMIBLE": "Filtración / Consumible",
+    "GENERAL": "Repuesto General",
+}
+
+# Reglas deterministas de dependencia física (material principal -> materiales dependientes)
+ASSEMBLY_RULES: list[tuple[str, str, str, float, str]] = [
+    ("TUBERIA_CONDUCCION", "FIJACION", "MONTAJE_CONJUNTO", 4.0, "Tornillería / pernos de fijación para montaje de tubería o brida"),
+    ("TUBERIA_CONDUCCION", "SELLO_JUNTA", "MONTAJE_CONJUNTO", 2.0, "Juntas / empaques de estanqueidad en uniones de tubería"),
+    ("TUBERIA_CONDUCCION", "VALVULA", "EQUIPO_COMPARTIDO", 1.0, "Válvula de línea / seccionamiento asociada"),
+    ("VALVULA", "FIJACION", "MONTAJE_CONJUNTO", 4.0, "Tornillos / pernos de brida para montar válvula"),
+    ("VALVULA", "SELLO_JUNTA", "MONTAJE_CONJUNTO", 2.0, "Juntas o sellos de cierre requeridos al instalar válvula"),
+    ("VALVULA", "ACTUADOR", "COMPLEMENTO_MANTENIMIENTO", 1.0, "Actuador / kit de accionamiento de válvula"),
+    ("VALVULA", "INSTRUMENTO_CONTROL", "EQUIPO_COMPARTIDO", 1.0, "Transmisor o lazo de control asociado a válvula"),
+    ("BOMBA", "SELLO_JUNTA", "COMPLEMENTO_MANTENIMIENTO", 1.0, "Sello mecánico o empaque requerido al intervenir bomba"),
+    ("BOMBA", "RODAMIENTO_ACOPLE", "COMPLEMENTO_MANTENIMIENTO", 2.0, "Rodamientos / acople del conjunto de bomba"),
+    ("BOMBA", "FIJACION", "MONTAJE_CONJUNTO", 4.0, "Pernos de anclaje y carcasa en montaje de bomba"),
+    ("MOTOR_ROTATIVO", "RODAMIENTO_ACOPLE", "COMPLEMENTO_MANTENIMIENTO", 2.0, "Rodamiento y acoplamiento del equipo rotativo"),
+    ("MOTOR_ROTATIVO", "SELLO_JUNTA", "COMPLEMENTO_MANTENIMIENTO", 1.0, "Sello de eje / retén durante mantenimiento"),
+    ("MOTOR_ROTATIVO", "INSTRUMENTO_CONTROL", "EQUIPO_COMPARTIDO", 1.0, "Variador o sensor de protección asociado"),
+    ("ACTUADOR", "INSTRUMENTO_CONTROL", "EQUIPO_COMPARTIDO", 1.0, "Módulo o sensor de posicionamiento"),
+    ("FILTRO_CONSUMIBLE", "SELLO_JUNTA", "MONTAJE_CONJUNTO", 1.0, "Empaque / junta de recambio en tapa de filtro"),
+    ("FILTRO_CONSUMIBLE", "FIJACION", "MONTAJE_CONJUNTO", 2.0, "Pernos de cierre / sujeción"),
+]
+
+EQUIPMENT_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("válvula de control", "Válvula de control"),
+    ("valvula de control", "Válvula de control"),
+    ("válvula", "Válvula"),
+    ("valvula", "Válvula"),
+    ("tuber", "Tubería"),
+    ("bomba", "Bomba"),
+    ("compresor", "Compresor"),
+    ("ventilador", "Ventilador"),
+    ("motor", "Motor eléctrico"),
+    ("intercambiador", "Intercambiador"),
+    ("instrumento", "Instrumento de presión"),
+    ("sistema de protección", "Sistema de protección"),
+    ("sistema de proteccion", "Sistema de protección"),
+)
 
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-def _classify_functional_category(material: dict[str, Any]) -> tuple[str, str]:
+def _classify_assembly_role(material: dict[str, Any]) -> str:
     txt = (
         f"{material.get('nombre', '')} {material.get('categoria', '')} "
         f"{material.get('tag_equipo', '')} {material.get('area_operativa', '')}"
     ).lower()
-    if any(k in txt for k in ("sello", "empaque", "empaquet", "o-ring", "junta", "mecánico")):
-        return "Sellado y Contención", "Sellos / Empaquetaduras"
-    if any(k in txt for k in ("rodamiento", "cojinete", "eje", "acople", "impulsor", "rotor", "camisa")):
-        return "Rotación y Transmisión", "Rodamientos / Rotativos"
-    if any(k in txt for k in ("válvula", "valvula", "actuador", "posicionador", "diafragma", "regulador")):
-        return "Control y Regulación de Flujo", "Válvulas y Actuadores"
-    if any(k in txt for k in ("intercambiador", "tubo", "térmic", "calor", "enfriador", "ventilador")):
-        return "Transferencia Térmica", "Intercambiadores / Enfriamiento"
-    if any(k in txt for k in ("sensor", "detector", "transmisor", "termopar", "instrument", "módulo", "modulo", "protección", "proteccion", "relé")):
-        return "Instrumentación y Protección", "Sensores y Lazos ESD"
-    return "Potencia Eléctrica y Auxiliares", "Eléctrico / Bridas / Auxiliar"
+    if any(k in txt for k in ("tubería", "tuberia", "tubo", "brida", "codo", "ducto", "manifold", "cañer", "caner", "manguera")):
+        return "TUBERIA_CONDUCCION"
+    if any(k in txt for k in ("perno", "tornillo", "tuerca", "espárrago", "esparrago", "arandela", "fijación", "fijacion", "abrazadera")):
+        return "FIJACION"
+    if any(k in txt for k in ("sello", "junta", "empaque", "empaquet", "o-ring", "oring", "retén", "reten")):
+        return "SELLO_JUNTA"
+    if any(k in txt for k in ("actuador", "posicionador")):
+        return "ACTUADOR"
+    if any(k in txt for k in ("válvula", "valvula", "globo", "compuerta", "alivio")):
+        return "VALVULA"
+    if any(k in txt for k in ("bomba", "impulsor", "cartucho")):
+        return "BOMBA"
+    if any(k in txt for k in ("rodamiento", "cojinete", "acople", "acoplamiento", "eje", "camisa", "chumacera")):
+        return "RODAMIENTO_ACOPLE"
+    if any(k in txt for k in ("filtro", "filtrante", "aceite", "lubricante", "grasa")):
+        return "FILTRO_CONSUMIBLE"
+    if any(k in txt for k in ("sensor", "transmisor", "detector", "termopar", "protección", "proteccion", "variador", "relé", "rele", "instrument", "módulo", "modulo")):
+        return "INSTRUMENTO_CONTROL"
+    if any(k in txt for k in ("motor", "ventilador", "compresor", "turbina", "soplador")):
+        return "MOTOR_ROTATIVO"
+    return "GENERAL"
 
 
-def _classify_transition_tag(material: dict[str, Any], category_func: str) -> tuple[str, float]:
-    txt = f"{material.get('nombre', '')} {material.get('tag_equipo', '')} {material.get('area_operativa', '')}".lower()
-    if any(k in txt for k in ("azufre", "pelet", "pz-")):
-        return "PELETIZADO_AZUFRE", 1.15
-    if any(k in txt for k in ("h2", "hidróg", "hidrog", "electrol")):
-        return "HIDROGENO_VERDE", 1.25
-    if category_func in ("Potencia Eléctrica y Auxiliares", "Transferencia Térmica") or "subestación" in txt or "motor" in txt:
-        return "EFICIENCIA_ENERGETICA_MICRORRED", 1.15
-    return "ESTANDAR", 1.00
+def _extract_equipment_family(material: dict[str, Any]) -> str:
+    tag = str(material.get("tag_equipo") or "")
+    area = str(material.get("area_operativa") or "")
+    name = str(material.get('nombre') or "")
+    combined = f"{tag} {area} {name}".lower()
+    for kw, label in EQUIPMENT_KEYWORDS:
+        if kw in combined:
+            return label
+    if "·" in tag:
+        suffix = tag.split("·")[-1].strip()
+        if suffix:
+            return suffix
+    return ""
 
 
-def _compute_local_sourcing(material: dict[str, Any], cat_func: str) -> tuple[str, float]:
-    txt = f"{material.get('nombre', '')} {material.get('categoria', '')}".lower()
-    is_oem = any(k in txt for k in ("plc", "esd", "chip", "firmware", "patent", "propietario", "oem"))
-    if is_oem:
-        return "OEM_PROPIETARIO_IMPORTADO", 0.22
-    base = 0.78 if cat_func in ("Sellado y Contención", "Rotación y Transmisión", "Potencia Eléctrica y Auxiliares", "Transferencia Térmica") else 0.68
-    if any(k in txt for k in ("brida", "empaque", "perno", "camisa", "acople", "ventilador", "válvula", "valvula", "junta")):
-        base = min(0.96, base + 0.14)
-    origen = "NO_PROPIETARIO_LOCALIZABLE" if base >= 0.70 else "OEM_PROPIETARIO_IMPORTADO"
-    return origen, round(base, 2)
-
-
-def _select_machines_for_material(
-    material: dict[str, Any], cat_func: str, idx: int
-) -> list[str]:
-    txt = f"{material.get('nombre', '')} {material.get('tag_equipo', '')} {material.get('area_operativa', '')}".lower()
-    links: list[str] = []
-    if "azufre" in txt or "pelet" in txt:
-        links.append("MAQ_PZ601")
-    if "hidróg" in txt or "electrol" in txt or "h2" in txt:
-        links.extend(["MAQ_EL501", "MAQ_C502"])
-    if not links:
-        if cat_func == "Sellado y Contención":
-            # Sello compartido en bombas N+1 en algunos casos para modelar riesgo compartido
-            links = ["MAQ_P201A", "MAQ_P201B"] if idx % 3 == 0 else ["MAQ_P201A"]
-        elif cat_func == "Rotación y Transmisión":
-            links = ["MAQ_K301"] if idx % 2 == 0 else ["MAQ_FCC_R1", "MAQ_P201A"]
-        elif cat_func == "Control y Regulación de Flujo":
-            links = ["MAQ_V104"] if idx % 2 == 0 else ["MAQ_V305"]
-        elif cat_func == "Transferencia Térmica":
-            links = ["MAQ_E402"] if idx % 2 == 0 else ["MAQ_B304"]
-        elif cat_func == "Instrumentación y Protección":
-            links = ["MAQ_PZ601", "MAQ_V104"] if idx % 3 == 0 else ["MAQ_EL501"]
-        else:
-            links = ["MAQ_M701"] if idx % 2 == 0 else ["MAQ_C502"]
-    return list(dict.fromkeys(links))[:2]
+def _status_color(status: str) -> str:
+    if status == "critical":
+        return "#EF4444"
+    if status == "warning":
+        return "#F59E0B"
+    if status == "overstock":
+        return "#3B82F6"
+    return "#22C55E"
 
 
 def _normalize_tokens(text: str) -> set[str]:
@@ -426,14 +134,14 @@ def _normalize_tokens(text: str) -> set[str]:
 
 
 def _detect_duplicates_nlp(materials: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Similitud léxica TF-token + coeficientes de atributo para detectar duplicados MDM."""
+    """Similitud léxica por tokens técnicos para detectar SKUs potencialmente duplicados."""
     dups: list[dict[str, Any]] = []
     tokens_cache = [(m, _normalize_tokens(f"{m['nombre']} {m['categoria']}")) for m in materials]
     seen_pairs: set[tuple[str, str]] = set()
     for i, (m1, t1) in enumerate(tokens_cache):
         if not t1:
             continue
-        for j in range(i + 1, min(i + 18, len(tokens_cache))):
+        for j in range(i + 1, min(i + 24, len(tokens_cache))):
             m2, t2 = tokens_cache[j]
             if m1["categoria"] != m2["categoria"] or not t2:
                 continue
@@ -442,1099 +150,890 @@ def _detect_duplicates_nlp(materials: list[dict[str, Any]]) -> list[dict[str, An
             if union == 0:
                 continue
             jaccard = inter / union
-            prefix_bonus = 0.15 if m1["nombre"].split(" ")[0].lower() == m2["nombre"].split(" ")[0].lower() else 0.0
+            first_1 = m1["nombre"].split(" ")[0].lower() if m1["nombre"] else ""
+            first_2 = m2["nombre"].split(" ")[0].lower() if m2["nombre"] else ""
+            prefix_bonus = 0.15 if first_1 and first_1 == first_2 else 0.0
             score = min(0.99, round(0.85 * jaccard + prefix_bonus, 3))
             if score >= 0.68:
                 pair_key = tuple(sorted((m1["material_id"], m2["material_id"])))
                 if pair_key in seen_pairs:
                     continue
                 seen_pairs.add(pair_key)  # type: ignore[arg-type]
-                overlap_qty = min(int(m1.get("stock_actual") or 0), int(m2.get("stock_actual") or 0))
-                unit_cost = min(float(m1.get("costo_unitario") or 0), float(m2.get("costo_unitario") or 0))
                 dups.append(
                     {
                         "source_sku": m1["material_id"],
                         "target_sku": m2["material_id"],
                         "score_similitud": score,
-                        "ahorro_deduplicacion_cop": round(overlap_qty * unit_cost, 2),
                         "criterio": f"Coincidencia técnica {m1['categoria']} ({int(score * 100)}%)",
                     }
                 )
-    dups.sort(key=lambda d: (-d["score_similitud"], -d["ahorro_deduplicacion_cop"]))
+    dups.sort(key=lambda d: -d["score_similitud"])
     return dups[:12]
 
 
-def _load_epa_records() -> list[dict[str, Any]]:
-    if EPA_CACHE_PATH.exists():
-        try:
-            data = json.loads(EPA_CACHE_PATH.read_text(encoding="utf-8"))
-            recs = data.get("records") or []
-            if recs:
-                return recs
-        except Exception:
-            pass
-    return [
-        {
-            "fecha": "2026-12-01",
-            "fuente": "EPA_CARTAGENA",
-            "humedad_relativa_pct": 83.2,
-            "temp_c": 32.6,
-            "pm10_salinidad_idx": 0.76,
-            "indice_corrosividad_calculado": 0.35,
-            "demora_puerto_promedio_dias": 8.2,
-        }
-    ]
+def _pick_best_targets(
+    source: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    limit: int = 2,
+) -> list[dict[str, Any]]:
+    src_wh = source.get("bodega") or ""
+    src_eq = _extract_equipment_family(source)
+    ranked = sorted(
+        [c for c in candidates if c["material_id"] != source["material_id"]],
+        key=lambda c: (
+            0 if (src_eq and _extract_equipment_family(c) == src_eq) else 1,
+            0 if (c.get("bodega") == src_wh) else 1,
+            c["material_id"],
+        ),
+    )
+    return ranked[:limit]
 
 
-def ensure_graph_seeded(conn: sqlite3.Connection, force_relink: bool = False) -> None:
-    """Sincroniza de forma determinista el grafo multicapa sobre los materiales activos."""
-    has_machines = conn.execute("SELECT COUNT(*) FROM assets_machines").fetchone()[0]
-    if has_machines == 0:
-        with conn:
-            for m in MACHINE_DEFINITIONS:
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO assets_machines (
-                        asset_id, tag_equipo, nombre_equipo, unidad_proceso, familia_equipo,
-                        criticidad_ram, costo_parada_hora_cop, consumo_kw, mtbf_nominal_horas,
-                        factor_sobrecarga, factor_transicion_energetica, fecha_ultimo_mant,
-                        horas_operacion_desde_mant, costo_base_pm_cop, costo_mano_obra_mes_cop
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        m["asset_id"], m["tag_equipo"], m["nombre_equipo"], m["unidad_proceso"],
-                        m["familia_equipo"], m["criticidad_ram"], m["costo_parada_hora_cop"],
-                        m["consumo_kw"], m["mtbf_nominal_horas"], m["factor_sobrecarga"],
-                        m["factor_transicion_energetica"], m["fecha_ultimo_mant"],
-                        m["horas_operacion_desde_mant"], m["costo_base_pm_cop"],
-                        m["costo_mano_obra_mes_cop"],
-                    ),
-                )
+def seed_correlations_for_sku(conn: sqlite3.Connection, sku_id: str) -> int:
+    """Genera correlaciones sugeridas para un material recién creado contra el catálogo activo."""
+    mats = list_materials(conn)
+    target_mat = next((m for m in mats if m["material_id"] == sku_id), None)
+    if not target_mat:
+        return 0
 
-    has_deps = conn.execute("SELECT COUNT(*) FROM asset_dependencies").fetchone()[0]
-    if has_deps == 0:
-        with conn:
-            for d in DEPENDENCY_DEFINITIONS:
-                conn.execute(
-                    """
-                    INSERT INTO asset_dependencies (
-                        origen_tipo, origen_id, destino_tipo, destino_id,
-                        tipo_enlace, factor_degradacion_pct, descripcion_flujo
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    d,
-                )
+    by_role: dict[str, list[dict[str, Any]]] = {}
+    for m in mats:
+        by_role.setdefault(_classify_assembly_role(m), []).append(m)
 
-    has_sups = conn.execute("SELECT COUNT(*) FROM local_suppliers_mamonal").fetchone()[0]
-    if has_sups == 0:
-        with conn:
-            for s in MAMONAL_SUPPLIERS:
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO local_suppliers_mamonal (
-                        supplier_id, nombre_proveedor, zona, especialidades_json,
-                        certificaciones, lead_time_local_dias, capacidad_mensual,
-                        indice_confiabilidad, es_mipyme_local
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (s[0], s[1], s[2], json.dumps(s[3], ensure_ascii=False), s[4], s[5], s[6], s[7], s[8]),
-                )
+    role = _classify_assembly_role(target_mat)
+    now = _utc_now_iso()
+    created = 0
 
-    has_env = conn.execute("SELECT COUNT(*) FROM environmental_open_data").fetchone()[0]
-    if has_env == 0:
-        with conn:
-            for rec in _load_epa_records():
-                conn.execute(
-                    """
-                    INSERT INTO environmental_open_data (
-                        fecha, fuente, humedad_relativa_pct, temp_c, pm10_salinidad_idx,
-                        indice_corrosividad_calculado, demora_puerto_promedio_dias
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        rec["fecha"], rec["fuente"], rec["humedad_relativa_pct"],
-                        rec["temp_c"], rec["pm10_salinidad_idx"],
-                        rec["indice_corrosividad_calculado"], rec["demora_puerto_promedio_dias"],
-                    ),
-                )
+    with conn:
+        # 1. Como material padre que requiere otros materiales (ej. tubería -> tornillos/juntas)
+        for parent_role, child_role, rel_type, req_qty, note in ASSEMBLY_RULES:
+            if parent_role == role and by_role.get(child_role):
+                for child in _pick_best_targets(target_mat, by_role[child_role], limit=1):
+                    cur = conn.execute(
+                        """
+                        INSERT OR IGNORE INTO material_correlations (
+                            source_sku, target_sku, relation_type, required_qty, note, is_manual, created_at
+                        ) VALUES (?, ?, ?, ?, ?, 0, ?)
+                        """,
+                        (sku_id, child["material_id"], rel_type, req_qty, note, now),
+                    )
+                    created += cur.rowcount
+
+        # 2. Como material dependiente requerido por ensamblajes existentes (ej. nuevos tornillos -> tuberías/válvulas)
+        for parent_role, child_role, rel_type, req_qty, note in ASSEMBLY_RULES:
+            if child_role == role and by_role.get(parent_role):
+                for parent in _pick_best_targets(target_mat, by_role[parent_role], limit=2):
+                    cur = conn.execute(
+                        """
+                        INSERT OR IGNORE INTO material_correlations (
+                            source_sku, target_sku, relation_type, required_qty, note, is_manual, created_at
+                        ) VALUES (?, ?, ?, ?, ?, 0, ?)
+                        """,
+                        (parent["material_id"], sku_id, rel_type, req_qty, note, now),
+                    )
+                    created += cur.rowcount
+
+    return created
+
+
+def ensure_material_correlations_seeded(
+    conn: sqlite3.Connection, force_reseed: bool = False
+) -> None:
+    """Sincroniza correlaciones físicas entre materiales sin sobreescribir enlaces manuales."""
+    with conn:
+        conn.execute(
+            """
+            DELETE FROM material_correlations
+            WHERE source_sku NOT IN (SELECT material_id FROM materials)
+               OR target_sku NOT IN (SELECT material_id FROM materials)
+            """
+        )
+
+    existing_count = conn.execute("SELECT COUNT(*) FROM material_correlations").fetchone()[0]
+    if existing_count > 0 and not force_reseed:
+        return
 
     mats = list_materials(conn)
-    missing_tax = conn.execute(
-        "SELECT COUNT(*) FROM materials m LEFT JOIN part_taxonomy_catalog p ON m.material_id = p.sku_id WHERE p.sku_id IS NULL"
-    ).fetchone()[0]
-    missing_links = conn.execute(
-        "SELECT COUNT(*) FROM materials m LEFT JOIN part_asset_links l ON m.material_id = l.sku_id WHERE l.sku_id IS NULL"
-    ).fetchone()[0]
-    orphan_tax = conn.execute(
-        "SELECT COUNT(*) FROM part_taxonomy_catalog p LEFT JOIN materials m ON p.sku_id = m.material_id WHERE m.material_id IS NULL"
-    ).fetchone()[0]
+    if len(mats) < 2:
+        return
 
-    if force_relink or missing_tax > 0 or missing_links > 0 or orphan_tax > 0:
-        if orphan_tax > 0 and not force_relink:
-            with conn:
-                conn.execute("DELETE FROM part_taxonomy_catalog WHERE sku_id NOT IN (SELECT material_id FROM materials)")
-                conn.execute("DELETE FROM part_asset_links WHERE sku_id NOT IN (SELECT material_id FROM materials)")
-        existing_tax = {
-            r["sku_id"] for r in conn.execute("SELECT sku_id FROM part_taxonomy_catalog").fetchall()
-        }
-        existing_links = {
-            r["sku_id"] for r in conn.execute("SELECT DISTINCT sku_id FROM part_asset_links").fetchall()
-        }
-        with conn:
-            if force_relink:
-                conn.execute("DELETE FROM part_taxonomy_catalog")
-                conn.execute("DELETE FROM part_asset_links")
-                existing_tax.clear()
-                existing_links.clear()
-            for idx, m in enumerate(mats):
-                sku = m["material_id"]
-                cat_func, subcat = _classify_functional_category(m)
-                trans_tag, _ = _classify_transition_tag(m, cat_func)
-                origen, local_score = _compute_local_sourcing(m, cat_func)
-                tpl = FUNCTIONAL_TEMPLATES[cat_func]
-                if sku not in existing_tax:
-                    conn.execute(
-                        """
-                        INSERT OR REPLACE INTO part_taxonomy_catalog (
-                            sku_id, categoria_funcional, subcategoria, especificaciones_nlp_json,
-                            funcion_fisica, modo_falla_principal, importancia_flujo,
-                            origen_abastecimiento, etiqueta_transicion_energetica,
-                            exposicion_c5m, local_sourcing_score
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            sku,
-                            cat_func,
-                            subcat,
-                            json.dumps(m.get("specs") or [], ensure_ascii=False),
-                            tpl["funcion_fisica"],
-                            tpl["modo_falla_principal"],
-                            tpl["importancia_flujo"],
-                            origen,
-                            trans_tag,
-                            "ALTA_COSTA_MAMONAL" if m.get("ved_class") == "Vital" else "MEDIA",
-                            local_score,
-                        ),
+    by_role: dict[str, list[dict[str, Any]]] = {}
+    by_eq: dict[str, list[dict[str, Any]]] = {}
+    for m in mats:
+        r = _classify_assembly_role(m)
+        by_role.setdefault(r, []).append(m)
+        eq = _extract_equipment_family(m)
+        if eq:
+            by_eq.setdefault(eq, []).append(m)
+
+    now = _utc_now_iso()
+    rows_to_insert: list[tuple[str, str, str, float, str, str]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+
+    for m in mats:
+        src_sku = m["material_id"]
+        src_role = _classify_assembly_role(m)
+        added_for_src = 0
+
+        # 1. Reglas de montaje / co-dependencia física
+        for parent_role, child_role, rel_type, req_qty, note in ASSEMBLY_RULES:
+            if parent_role != src_role:
+                continue
+            cands = by_role.get(child_role) or []
+            if not cands:
+                continue
+            for child in _pick_best_targets(m, cands, limit=1):
+                dst_sku = child["material_id"]
+                if dst_sku == src_sku or (src_sku, dst_sku) in seen_pairs:
+                    continue
+                seen_pairs.add((src_sku, dst_sku))
+                rows_to_insert.append((src_sku, dst_sku, rel_type, req_qty, note, now))
+                added_for_src += 1
+                if added_for_src >= 3:
+                    break
+            if added_for_src >= 3:
+                break
+
+        # 2. Mismo equipo / sistema si aún tiene menos de 2 correlaciones salientes
+        if added_for_src < 2:
+            eq = _extract_equipment_family(m)
+            peers = by_eq.get(eq, []) if eq else []
+            for peer in _pick_best_targets(m, peers, limit=2):
+                dst_sku = peer["material_id"]
+                if dst_sku == src_sku or (src_sku, dst_sku) in seen_pairs or (dst_sku, src_sku) in seen_pairs:
+                    continue
+                peer_role = _classify_assembly_role(peer)
+                if peer_role == src_role and len(peers) > 2:
+                    continue
+                seen_pairs.add((src_sku, dst_sku))
+                rows_to_insert.append(
+                    (
+                        src_sku,
+                        dst_sku,
+                        "EQUIPO_COMPARTIDO",
+                        1.0,
+                        f"Co-operación en equipo {eq}",
+                        now,
                     )
-                if sku not in existing_links:
-                    target_machines = _select_machines_for_material(m, cat_func, idx)
-                    detiene = 1 if tpl["importancia_flujo"] in ("BLOQUEANTE_TOTAL", "PROTECCION_SEGURIDAD") else 0
-                    for a_id in target_machines:
-                        conn.execute(
-                            """
-                            INSERT INTO part_asset_links (
-                                sku_id, asset_id, cantidad_instalada, detiene_equipo,
-                                dias_reparacion_instalacion, rol_en_maquina
-                            ) VALUES (?, ?, ?, ?, ?, ?)
-                            """,
-                            (
-                                sku,
-                                a_id,
-                                max(1, int(m.get("cantidad_instalada") or 2)),
-                                detiene,
-                                2 if detiene else 1,
-                                cat_func,
-                            ),
-                        )
+                )
+                added_for_src += 1
+                if added_for_src >= 2:
+                    break
 
-
-def _get_latest_env(conn: sqlite3.Connection) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT * FROM environmental_open_data ORDER BY reg_id DESC LIMIT 1"
-    ).fetchone()
-    if row:
-        return dict(row)
-    return _load_epa_records()[-1]
-
-
-def _compute_sku_irc_and_metrics(
-    m: dict[str, Any],
-    tax: dict[str, Any],
-    linked_machines: list[dict[str, Any]],
-    suppliers: list[dict[str, Any]],
-    corrosivity: float,
-    delay_days: int = 0,
-    service_level_target: float = 0.95,
-) -> dict[str, Any]:
-    net_pos = int(m.get("net_position", m.get("stock_actual", 0)))
-    rop_base = max(1, int(m.get("rop") or 1))
-    ss_base = max(0, int(m.get("safety_stock") or 0))
-    daily_demand = max(0.01, float(m.get("daily_demand") or 0.02))
-    base_lt = max(5, int(m.get("lead_time_dias") or 30))
-
-    # Ajuste por nivel de servicio y retraso What-If
-    z_mult = 1.0 if service_level_target <= 0.92 else (1.15 if service_level_target <= 0.96 else 1.35)
-    c5m_wear_mult = 1.0 + max(0.0, corrosivity - 0.25) * 0.85
-    sim_lt = max(3, int(round(base_lt + delay_days)))
-    sim_ss = int(round(ss_base * z_mult * c5m_wear_mult))
-    sim_rop = max(1, int(round(daily_demand * sim_lt + sim_ss)))
-
-    # Probabilidad de quiebre P_quiebre ∈ [0, 1]
-    coverage_days = net_pos / daily_demand if daily_demand > 0 else 999.0
-    if net_pos <= 0:
-        p_quiebre = 0.98
-    elif net_pos < sim_rop:
-        shortfall = (sim_rop - net_pos) / max(1.0, float(sim_rop))
-        p_quiebre = min(0.95, max(0.28, 0.35 + 0.60 * shortfall))
-    elif coverage_days < sim_lt:
-        p_quiebre = min(0.65, max(0.18, (sim_lt - coverage_days) / max(1.0, float(sim_lt))))
-    else:
-        p_quiebre = max(0.02, 0.14 * (sim_rop / max(1.0, float(net_pos))))
-
-    # Impacto lucro cesante agregado desde máquinas conectadas
-    lucro_hora = 0.0
-    max_aging = 0.2
-    max_trans_mult = 1.0
-    for maq in linked_machines:
-        lucro_hora += float(maq.get("costo_parada_hora_cop") or 18_000_000.0)
-        mtbf_nom = max(1000.0, float(maq.get("mtbf_nominal_horas") or 6000.0))
-        sobrecarga = float(maq.get("factor_sobrecarga") or 1.0)
-        mtbf_adj = mtbf_nom / (1.0 + 1.8 * corrosivity + 0.35 * max(0.0, sobrecarga - 1.0))
-        ratio_desg = float(maq.get("horas_operacion_desde_mant") or 2400) / mtbf_adj
-        max_aging = max(max_aging, min(1.0, ratio_desg))
-        max_trans_mult = max(max_trans_mult, float(maq.get("factor_transicion_energetica") or 1.0))
-
-    if not linked_machines:
-        lucro_hora = max(8_000_000.0, float(m.get("costo_parada_dia") or 120_000_000.0) / 24.0)
-
-    tag_t = tax.get("etiqueta_transicion_energetica") or "ESTANDAR"
-    if tag_t == "HIDROGENO_VERDE":
-        max_trans_mult = max(max_trans_mult, 1.25)
-    elif tag_t in ("PELETIZADO_AZUFRE", "EFICIENCIA_ENERGETICA_MICRORRED"):
-        max_trans_mult = max(max_trans_mult, 1.15)
-
-    unit_cost = max(1.0, float(m.get("costo_unitario") or 500_000.0))
-    rao = (24.0 * lucro_hora) / unit_cost
-    asymmetry_norm = min(1.0, math.log10(1.0 + rao) / 5.0)
-    lt_norm = min(1.0, sim_lt / 120.0)
-    lucro_norm = min(1.0, lucro_hora / 60_000_000.0)
-
-    # Fórmula exacta especificada: pesos (0.30, 0.20, 0.25, 0.15, 0.10)
-    comp_q = 0.30 * p_quiebre
-    comp_lt = 0.20 * lt_norm
-    comp_in = 0.25 * lucro_norm
-    comp_as = 0.15 * asymmetry_norm
-    comp_c = 0.10 * max_aging
-    irc_raw = 100.0 * (comp_q + comp_lt + comp_in + comp_as + comp_c)
-    irc_final = round(min(100.0, max(1.0, irc_raw * max_trans_mult)), 1)
-
-    total_sum = max(1e-6, comp_q + comp_lt + comp_in + comp_as + comp_c)
-    xai_breakdown = {
-        "prob_quiebre_pct": round(100.0 * comp_q / total_sum, 1),
-        "lead_time_p85_pct": round(100.0 * comp_lt / total_sum, 1),
-        "lucro_cesante_grafo_pct": round(100.0 * comp_in / total_sum, 1),
-        "asimetria_pieza_barata_pct": round(100.0 * comp_as / total_sum, 1),
-        "envejecimiento_c5m_pct": round(100.0 * comp_c / total_sum, 1),
-        "multiplicador_transicion": max_trans_mult,
-    }
-
-    # Capital congelado (Slow-moving / sobrestock) + sugerencia STO
-    stock_phys = int(m.get("stock_actual") or 0)
-    excess = max(0, int(m.get("excess_units") or 0))
-    cov_meses = float(m.get("days_of_coverage") or 0.0) / 30.0
-    es_congelado = bool(
-        (cov_meses > 24.0 or (excess > 0 and stock_phys > 2.0 * sim_rop))
-        and float(m.get("adi") or 0.0) >= 1.32
-        and (m.get("plan_type") or "") != "PM03"
-    )
-    cap_congelado = float(m.get("immobilized_capital") or 0.0) if es_congelado else 0.0
-
-    # Match mejor proveedor local Mamonal cuando aplica
-    cat_func = tax.get("categoria_funcional") or "Potencia Eléctrica y Auxiliares"
-    local_score = float(tax.get("local_sourcing_score") or 0.0)
-    best_sup = None
-    for s in suppliers:
-        specs = json.loads(s["especialidades_json"])
-        if cat_func in specs:
-            if not best_sup or s["lead_time_local_dias"] < best_sup["lead_time_local_dias"]:
-                best_sup = s
-    can_local = bool(local_score >= 0.70 and best_sup and (p_quiebre > 0.25 or delay_days >= 10))
-
-    if irc_final >= 85:
-        irc_band = "CRITICO"
-    elif irc_final >= 65:
-        irc_band = "ALTO"
-    elif irc_final >= 40:
-        irc_band = "ATENCION"
-    else:
-        irc_band = "NORMAL"
-
-    order_qty_sim = max(0, sim_rop + int(round(daily_demand * 30)) - net_pos)
-    if m.get("order_qty") and delay_days == 0 and abs(service_level_target - 0.95) < 0.02:
-        order_qty_sim = int(m["order_qty"])
-
-    sto_plant = m.get("planta_alterna_excedente") or (
-        "CENIT_COV" if "Cartagena" not in str(m.get("bodega", "")) else "REF_BAR"
-    )
-
-    xai_text = (
-        f"IRC {irc_final}/100 ({irc_band}) · P(quiebre) {int(p_quiebre * 100)}% en LT {sim_lt}d. "
-        f"RAO={rao:,.0f}x ($ {unit_cost:,.0f} COP protegiendo ${lucro_hora:,.0f} COP/h). "
-    )
-    if can_local and best_sup:
-        xai_text += (
-            f"Localización recomendada con {best_sup['nombre_proveedor']} ({best_sup['zona']}) "
-            f"bajando LT a {best_sup['lead_time_local_dias']}d."
+    with conn:
+        if force_reseed:
+            conn.execute("DELETE FROM material_correlations WHERE is_manual = 0")
+        conn.executemany(
+            """
+            INSERT OR IGNORE INTO material_correlations (
+                source_sku, target_sku, relation_type, required_qty, note, is_manual, created_at
+            ) VALUES (?, ?, ?, ?, ?, 0, ?)
+            """,
+            rows_to_insert,
         )
-    elif es_congelado:
-        xai_text += f"Capital congelado (${cap_congelado:,.0f} COP); priorizar traslado STO hacia {sto_plant}."
 
-    return {
-        "sku_id": m["material_id"],
-        "irc_score": irc_final,
-        "irc_band": irc_band,
-        "rao_asimetria": round(rao, 1),
-        "p_quiebre": round(p_quiebre, 3),
-        "sim_lt_dias": sim_lt,
-        "sim_rop": sim_rop,
-        "sim_ss": sim_ss,
-        "sim_order_qty": order_qty_sim,
-        "lucro_cesante_hora_cop": round(lucro_hora, 2),
-        "es_capital_congelado": es_congelado,
-        "capital_congelado_cop": round(cap_congelado, 2),
-        "sto_sugerido": sto_plant if es_congelado else "",
-        "can_local_sourcing": can_local,
-        "local_supplier_id": best_sup["supplier_id"] if best_sup else None,
-        "local_supplier_name": best_sup["nombre_proveedor"] if best_sup else None,
-        "local_lead_time_dias": best_sup["lead_time_local_dias"] if best_sup else None,
-        "xai_breakdown": xai_breakdown,
-        "xai_verdict": xai_text,
-    }
+
+def create_material_correlation(
+    conn: sqlite3.Connection,
+    *,
+    source_sku: str,
+    target_sku: str,
+    relation_type: str = "MONTAJE_CONJUNTO",
+    required_qty: float = 1.0,
+    note: str = "",
+) -> dict[str, Any]:
+    src = get_material(conn, source_sku)
+    if not src:
+        raise LookupError(f"Material origen '{source_sku}' no encontrado.")
+    dst = get_material(conn, target_sku)
+    if not dst:
+        raise LookupError(f"Material dependiente '{target_sku}' no encontrado.")
+    if src["material_id"] == dst["material_id"]:
+        raise ValueError("No puedes correlacionar un material consigo mismo.")
+
+    now = _utc_now_iso()
+    clean_note = note.strip() or RELATION_LABELS.get(relation_type, "Dependencia operativa")
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO material_correlations (
+                source_sku, target_sku, relation_type, required_qty, note, is_manual, created_at
+            ) VALUES (?, ?, ?, ?, ?, 1, ?)
+            ON CONFLICT(source_sku, target_sku, relation_type) DO UPDATE SET
+                required_qty = excluded.required_qty,
+                note = excluded.note,
+                is_manual = 1
+            """,
+            (src["material_id"], dst["material_id"], relation_type, float(required_qty), clean_note, now),
+        )
+        row = conn.execute(
+            """
+            SELECT * FROM material_correlations
+            WHERE source_sku = ? AND target_sku = ? AND relation_type = ?
+            """,
+            (src["material_id"], dst["material_id"], relation_type),
+        ).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def delete_material_correlation(conn: sqlite3.Connection, corr_id: int) -> int:
+    row = conn.execute(
+        "SELECT corr_id FROM material_correlations WHERE corr_id = ?",
+        (corr_id,),
+    ).fetchone()
+    if not row:
+        raise LookupError(f"Correlación #{corr_id} no encontrada.")
+    with conn:
+        conn.execute("DELETE FROM material_correlations WHERE corr_id = ?", (corr_id,))
+    return corr_id
+
+
+def _load_correlations(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT corr_id, source_sku, target_sku, relation_type, required_qty, note, is_manual, created_at
+        FROM material_correlations
+        ORDER BY is_manual DESC, corr_id ASC
+        """
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _simulate_material_rop(mat: dict[str, Any], delay_days: int = 0) -> tuple[int, str, str]:
+    base_rop = max(1, int(mat.get("rop") or 1))
+    if delay_days <= 0:
+        return base_rop, str(mat.get("status") or "ok"), str(mat.get("status_label") or "Óptimo")
+    daily_demand = max(0.0, float(mat.get("daily_demand") or 0.0))
+    sim_rop = max(base_rop, int(round(base_rop + daily_demand * delay_days)))
+    net_pos = int(mat.get("net_position", mat.get("stock_actual") or 0))
+    ss = max(0, int(mat.get("safety_stock") or 0))
+    if net_pos <= ss:
+        return sim_rop, "critical", "Crítico · Pedir Ya"
+    if net_pos < sim_rop:
+        return sim_rop, "warning", "Preventivo"
+    return sim_rop, str(mat.get("status") or "ok"), str(mat.get("status_label") or "Óptimo")
 
 
 def build_operational_graph(
     conn: sqlite3.Connection,
     warehouse: str = "ALL",
-    process_filter: str = "ALL",
+    focus_sku: str = "",
+    relation_type: str = "ALL",
     only_critical: bool = False,
-    only_frozen: bool = False,
     delay_days: int = 0,
+    max_skus: int = 24,
+    # Parámetros heredados opcionales ignorados para compatibilidad
+    process_filter: str = "ALL",
+    only_frozen: bool = False,
     corrosivity_index: float | None = None,
     service_level_target: float = 0.95,
-    max_skus: int = 36,
 ) -> dict[str, Any]:
-    """Construye el grafo multicapa completo para visualización y simulaciones."""
+    """Construye el grafo de correlación entre materiales (Material <-> Material), sin estimaciones de dinero."""
+    del process_filter, only_frozen, corrosivity_index, service_level_target
     t0 = time.perf_counter()
-    ensure_graph_seeded(conn)
+    ensure_material_correlations_seeded(conn)
     ds = get_active_dataset(conn)
     currency = ds.get("currency", "COP") if ds else "COP"
-    latest_env = _get_latest_env(conn)
-    eff_corr = (
-        float(corrosivity_index)
-        if corrosivity_index is not None
-        else float(latest_env.get("indice_corrosividad_calculado") or 0.35)
+
+    all_mats = list_materials(conn)
+    filtered_mats = (
+        [m for m in all_mats if m["bodega"] == warehouse]
+        if warehouse and warehouse != "ALL"
+        else list(all_mats)
     )
+    mat_by_sku = {m["material_id"]: m for m in all_mats}
+    filtered_skus = {m["material_id"] for m in filtered_mats}
 
-    machines = [dict(r) for r in conn.execute("SELECT * FROM assets_machines").fetchall()]
-    deps = [dict(r) for r in conn.execute("SELECT * FROM asset_dependencies").fetchall()]
-    tax_map = {
-        r["sku_id"]: dict(r)
-        for r in conn.execute("SELECT * FROM part_taxonomy_catalog").fetchall()
-    }
-    links = [dict(r) for r in conn.execute("SELECT * FROM part_asset_links").fetchall()]
-    suppliers = [dict(r) for r in conn.execute("SELECT * FROM local_suppliers_mamonal").fetchall()]
-    materials = list_materials(conn, warehouse=warehouse if warehouse != "ALL" else None)
+    all_corrs = _load_correlations(conn)
+    active_corrs = [
+        c
+        for c in all_corrs
+        if c["source_sku"] in mat_by_sku
+        and c["target_sku"] in mat_by_sku
+        and (relation_type == "ALL" or c["relation_type"] == relation_type)
+    ]
 
-    machines_by_id = {m["asset_id"]: m for m in machines}
-    links_by_sku: dict[str, list[dict[str, Any]]] = {}
-    for lk in links:
-        links_by_sku.setdefault(lk["sku_id"], []).append(lk)
+    # Seleccionar subconjunto visible (ego-network si hay focus_sku, o clúster más conectado)
+    clean_focus = (focus_sku or "").strip()
+    if clean_focus.startswith("SKU_"):
+        clean_focus = clean_focus[4:]
+    if clean_focus not in mat_by_sku:
+        clean_focus = ""
 
-    # Calcular IRC/RAO para todos los materiales filtrados
-    enriched_skus: list[dict[str, Any]] = []
-    for m in materials:
-        sku = m["material_id"]
-        tax = tax_map.get(sku) or {
-            "sku_id": sku,
-            "categoria_funcional": "Potencia Eléctrica y Auxiliares",
-            "subcategoria": m.get("categoria", "General"),
-            "funcion_fisica": "Componente de soporte operativo.",
-            "modo_falla_principal": "Desgaste operativo.",
-            "importancia_flujo": "AUXILIAR",
-            "origen_abastecimiento": "NO_PROPIETARIO_LOCALIZABLE",
-            "etiqueta_transicion_energetica": "ESTANDAR",
-            "exposicion_c5m": "MEDIA",
-            "local_sourcing_score": 0.72,
-        }
-        linked_maqs = [
-            machines_by_id[lk["asset_id"]]
-            for lk in links_by_sku.get(sku, [])
-            if lk["asset_id"] in machines_by_id
-        ]
-        if process_filter != "ALL":
-            if not any(mq["unidad_proceso"] == process_filter for mq in linked_maqs):
+    out_adj: dict[str, list[dict[str, Any]]] = {}
+    in_adj: dict[str, list[dict[str, Any]]] = {}
+    for c in active_corrs:
+        out_adj.setdefault(c["source_sku"], []).append(c)
+        in_adj.setdefault(c["target_sku"], []).append(c)
+
+    hop_map: dict[str, int] = {}
+    selected_skus: list[str] = []
+
+    if clean_focus:
+        selected_skus.append(clean_focus)
+        hop_map[clean_focus] = 0
+        # 1er grado (salientes y entrantes)
+        first_hop: list[str] = []
+        for c in out_adj.get(clean_focus, []):
+            if c["target_sku"] not in hop_map:
+                hop_map[c["target_sku"]] = 1
+                first_hop.append(c["target_sku"])
+        for c in in_adj.get(clean_focus, []):
+            if c["source_sku"] not in hop_map:
+                hop_map[c["source_sku"]] = 1
+                first_hop.append(c["source_sku"])
+        selected_skus.extend(first_hop)
+        # 2do grado hasta max_skus
+        for mid in first_hop:
+            if len(selected_skus) >= max_skus:
+                break
+            for c in out_adj.get(mid, []) + in_adj.get(mid, []):
+                other = c["target_sku"] if c["source_sku"] == mid else c["source_sku"]
+                if other not in hop_map:
+                    hop_map[other] = 2
+                    selected_skus.append(other)
+                    if len(selected_skus) >= max_skus:
+                        break
+    else:
+        # Vista general: priorizar nodos conectados y críticos/preventivos en la bodega filtrada
+        candidates = []
+        for m in filtered_mats:
+            sku = m["material_id"]
+            deg = len(out_adj.get(sku, [])) + len(in_adj.get(sku, []))
+            _, eff_status, _ = _simulate_material_rop(m, delay_days)
+            if only_critical and eff_status not in ("critical", "warning"):
                 continue
-        metrics = _compute_sku_irc_and_metrics(
-            m,
-            tax,
-            linked_maqs,
-            suppliers,
-            corrosivity=eff_corr,
-            delay_days=delay_days,
-            service_level_target=service_level_target,
-        )
-        if only_critical and metrics["irc_score"] < 65 and m.get("status") != "critical":
-            continue
-        if only_frozen and not metrics["es_capital_congelado"]:
-            continue
-        enriched_skus.append({"material": m, "taxonomy": tax, "metrics": metrics, "machines": linked_maqs})
+            crit_rank = 2 if eff_status == "critical" else (1 if eff_status == "warning" else 0)
+            candidates.append((deg > 0, crit_rank, deg, int(m.get("risk_index") or 0), sku))
+        candidates.sort(key=lambda x: (-int(x[0]), -x[1], -x[2], -x[3], x[4]))
 
-    # Ordenar por IRC y prioridad operativa para mostrar el subgrafo más informativo sin saturar
-    enriched_skus.sort(
-        key=lambda x: (
-            -x["metrics"]["irc_score"],
-            -x["metrics"]["rao_asimetria"],
-        )
-    )
-    shown_skus = enriched_skus[: max(6, min(60, max_skus))]
+        # Expandir BFS desde los principales anclas (salientes y entrantes) para mostrar todas sus correlaciones
+        chosen_set: set[str] = set()
+        for _, _, _, _, seed_sku in candidates:
+            if len(selected_skus) >= max_skus:
+                break
+            if seed_sku in chosen_set:
+                continue
+            chosen_set.add(seed_sku)
+            selected_skus.append(seed_sku)
+            hop_map[seed_sku] = 0
+            for c in out_adj.get(seed_sku, [])[:3]:
+                dst = c["target_sku"]
+                if dst not in chosen_set and (warehouse == "ALL" or dst in filtered_skus):
+                    chosen_set.add(dst)
+                    selected_skus.append(dst)
+                    hop_map[dst] = 1
+                    if len(selected_skus) >= max_skus:
+                        break
+            if len(selected_skus) >= max_skus:
+                break
+            for c in in_adj.get(seed_sku, [])[:2]:
+                src = c["source_sku"]
+                if src not in chosen_set and (warehouse == "ALL" or src in filtered_skus):
+                    chosen_set.add(src)
+                    selected_skus.append(src)
+                    hop_map[src] = 1
+                    if len(selected_skus) >= max_skus:
+                        break
 
-    duplicates = _detect_duplicates_nlp([x["material"] for x in shown_skus])
+    shown_set = set(selected_skus)
+    shown_corrs = [
+        c
+        for c in active_corrs
+        if c["source_sku"] in shown_set and c["target_sku"] in shown_set
+    ]
+
+    # Calcular métricas globales operativas (sin dinero)
+    critical_count = 0
+    incomplete_kits_count = 0
+    for m in filtered_mats:
+        sku = m["material_id"]
+        _, eff_status, _ = _simulate_material_rop(m, delay_days)
+        if eff_status == "critical":
+            critical_count += 1
+        deps_out = out_adj.get(sku, [])
+        if deps_out:
+            has_shortage = any(
+                int(mat_by_sku[d["target_sku"]].get("stock_actual") or 0) < math.ceil(float(d["required_qty"]))
+                for d in deps_out
+                if d["target_sku"] in mat_by_sku
+            )
+            if has_shortage:
+                incomplete_kits_count += 1
 
     nodes: list[dict[str, Any]] = []
-    edges: list[dict[str, Any]] = []
-    seen_nodes: set[str] = set()
-
-    def _add_node(node: dict[str, Any]) -> None:
-        if node["id"] not in seen_nodes:
-            seen_nodes.add(node["id"])
-            nodes.append(node)
-
-    # Capa 1: Procesos
-    for proc in PROCESS_DEFINITIONS:
-        if process_filter != "ALL" and proc["process_id"] != process_filter:
-            continue
-        _add_node(
-            {
-                "id": proc["process_id"],
-                "layer": "PROCESO",
-                "label": proc["tag"],
-                "title": proc["name"],
-                "status_color": "#22C55E",
-                "operational_state": "OPERATIVO",
-                "irc_score": 0.0,
-                "costo_parada_hora_cop": proc["costo_parada_hora_cop"],
-                "consumo_kw": proc["consumo_kw"],
-                "factor_transicion_energetica": proc["factor_transicion_energetica"],
-                "details": proc,
-            }
+    for sku in selected_skus:
+        m = mat_by_sku[sku]
+        sim_rop, eff_status, eff_status_label = _simulate_material_rop(m, delay_days)
+        deps_out = out_adj.get(sku, [])
+        deps_in = in_adj.get(sku, [])
+        missing_deps = sum(
+            1
+            for d in deps_out
+            if int(mat_by_sku[d["target_sku"]].get("stock_actual") or 0) < math.ceil(float(d["required_qty"]))
         )
-
-    # Capa 2: Máquinas
-    sku_scores_by_machine: dict[str, list[float]] = {}
-    for item in enriched_skus:
-        for mq in item["machines"]:
-            sku_scores_by_machine.setdefault(mq["asset_id"], []).append(item["metrics"]["irc_score"])
-
-    for mq in machines:
-        if process_filter != "ALL" and mq["unidad_proceso"] != process_filter:
-            continue
-        scores = sku_scores_by_machine.get(mq["asset_id"], [25.0])
-        mq_irc = round(0.65 * max(scores) + 0.35 * (sum(scores) / max(1, len(scores))), 1)
-        mtbf_adj = mq["mtbf_nominal_horas"] / (
-            1.0 + 1.8 * eff_corr + 0.35 * max(0.0, mq["factor_sobrecarga"] - 1.0)
-        )
-        color = "#EF4444" if mq_irc >= 85 else ("#F97316" if mq_irc >= 65 else ("#EAB308" if mq_irc >= 40 else "#22C55E"))
-        _add_node(
+        role_code = _classify_assembly_role(m)
+        nodes.append(
             {
-                "id": mq["asset_id"],
-                "layer": "MAQUINA",
-                "label": mq["tag_equipo"],
-                "title": mq["nombre_equipo"],
-                "status_color": color,
-                "operational_state": "OPERATIVO",
-                "irc_score": mq_irc,
-                "costo_parada_hora_cop": mq["costo_parada_hora_cop"],
-                "consumo_kw": mq["consumo_kw"],
-                "factor_transicion_energetica": mq["factor_transicion_energetica"],
-                "details": {
-                    **mq,
-                    "mtbf_ajustado_horas": round(mtbf_adj, 0),
-                    "linked_skus_count": len(scores),
-                },
-            }
-        )
-
-    # Aristas Máquina <-> Máquina / Proceso
-    for dep in deps:
-        src = dep["origen_id"]
-        dst = dep["destino_id"]
-        if src in seen_nodes and dst in seen_nodes:
-            edges.append(
-                {
-                    "id": f"DEP_{dep['dep_id']}",
-                    "source": src,
-                    "target": dst,
-                    "type": dep["tipo_enlace"],
-                    "label": dep["tipo_enlace"].replace("_", " "),
-                    "degradation_pct": dep["factor_degradacion_pct"],
-                }
-            )
-
-    # Capas 3, 4 y 5: Categorías Funcionales, SKUs y Bodegas/Proveedores
-    used_categories: dict[str, dict[str, Any]] = {}
-    used_warehouses: set[str] = set()
-    used_suppliers: dict[str, dict[str, Any]] = {}
-    sup_by_id = {s["supplier_id"]: s for s in suppliers}
-
-    for item in shown_skus:
-        m = item["material"]
-        tax = item["taxonomy"]
-        met = item["metrics"]
-        cat_name = tax["categoria_funcional"]
-        cat_id = "CAT_" + re.sub(r"[^A-Z0-9]+", "_", cat_name.upper()).strip("_")
-
-        if cat_id not in used_categories:
-            used_categories[cat_id] = {
-                "id": cat_id,
-                "name": cat_name,
-                "count": 0,
-                "max_irc": 0.0,
-            }
-        used_categories[cat_id]["count"] += 1
-        used_categories[cat_id]["max_irc"] = max(used_categories[cat_id]["max_irc"], met["irc_score"])
-
-        sku_node_id = f"SKU_{m['material_id']}"
-        irc = met["irc_score"]
-        color = "#EF4444" if irc >= 85 else ("#F97316" if irc >= 65 else ("#EAB308" if irc >= 40 else "#22C55E"))
-        _add_node(
-            {
-                "id": sku_node_id,
+                "id": f"SKU_{sku}",
+                "material_id": sku,
                 "layer": "SKU",
-                "label": m["material_id"],
+                "hop": hop_map.get(sku, 1),
+                "label": sku,
                 "title": m["nombre"],
-                "category_id": cat_id,
-                "category_name": cat_name,
-                "status_color": color,
-                "operational_state": "OPERATIVO",
-                "frozen_halo": met["es_capital_congelado"],
-                "irc_score": irc,
-                "rao_asimetria": met["rao_asimetria"],
-                "costo_parada_hora_cop": met["lucro_cesante_hora_cop"],
-                "details": {
-                    "material": m,
-                    "taxonomy": tax,
-                    "metrics": met,
-                },
+                "categoria": m["categoria"],
+                "bodega": m["bodega"],
+                "ubicacion": m["ubicacion"],
+                "tag_equipo": m.get("tag_equipo") or "",
+                "role_label": ROLE_LABELS.get(role_code, "Repuesto"),
+                "stock_actual": int(m["stock_actual"]),
+                "stock_transito": int(m.get("stock_transito") or 0),
+                "net_position": int(m.get("net_position", m["stock_actual"])),
+                "rop": sim_rop,
+                "unidad_medida": m["unidad_medida"],
+                "status": eff_status,
+                "status_label": eff_status_label,
+                "status_color": _status_color(eff_status),
+                "operational_state": "FALTANTE" if int(m["stock_actual"]) <= 0 else "DISPONIBLE",
+                "outgoing_count": len(deps_out),
+                "incoming_count": len(deps_in),
+                "missing_deps_count": missing_deps,
+                "kit_ready": missing_deps == 0,
             }
         )
 
-        # Arista Categoría -> SKU y SKU -> Máquina
-        edges.append(
-            {
-                "id": f"CAT_{cat_id}_{sku_node_id}",
-                "source": cat_id,
-                "target": sku_node_id,
-                "type": "PERTENECE_A",
-                "label": cat_name,
-            }
-        )
-        for mq in item["machines"]:
-            edges.append(
-                {
-                    "id": f"INS_{sku_node_id}_{mq['asset_id']}",
-                    "source": sku_node_id,
-                    "target": mq["asset_id"],
-                    "type": "INSTALADO_EN",
-                    "label": tax["importancia_flujo"],
-                }
-            )
-
-        # Capa 5: Bodega interna + Proveedor local Mamonal sugerido si aplica
-        wh_name = m["bodega"] or "REFICAR_CTG"
-        wh_id = "BOD_" + re.sub(r"[^A-Z0-9]+", "_", wh_name.upper()).strip("_")
-        used_warehouses.add(wh_id)
-        _add_node(
-            {
-                "id": wh_id,
-                "layer": "ABASTECIMIENTO",
-                "label": wh_name,
-                "title": f"Bodega Interna · {wh_name}",
-                "status_color": "#0EA5E9",
-                "operational_state": "OPERATIVO",
-                "irc_score": 15.0,
-                "details": {"tipo": "BODEGA_INTERNA", "bodega": wh_name},
-            }
+    edges: list[dict[str, Any]] = []
+    for c in shown_corrs:
+        dst_mat = mat_by_sku.get(c["target_sku"])
+        req_qty = max(1, math.ceil(float(c["required_qty"])))
+        shortage = bool(dst_mat and int(dst_mat.get("stock_actual") or 0) < req_qty)
+        rel_code = c["relation_type"]
+        qty_txt = f"{int(c['required_qty']) if float(c['required_qty']).is_integer() else c['required_qty']} uds"
+        label = (
+            f"Requiere {qty_txt}"
+            if rel_code in ("MONTAJE_CONJUNTO", "COMPLEMENTO_MANTENIMIENTO")
+            else RELATION_LABELS.get(rel_code, rel_code)
         )
         edges.append(
             {
-                "id": f"SUM_{wh_id}_{sku_node_id}",
-                "source": wh_id,
-                "target": sku_node_id,
-                "type": "SUMINISTRA_A",
-                "label": f"LT {met['sim_lt_dias']}d",
-            }
-        )
-        if met["can_local_sourcing"] and met["local_supplier_id"] in sup_by_id:
-            sup = sup_by_id[met["local_supplier_id"]]
-            used_suppliers[sup["supplier_id"]] = sup
-            edges.append(
-                {
-                    "id": f"LOC_{sup['supplier_id']}_{sku_node_id}",
-                    "source": sup["supplier_id"],
-                    "target": sku_node_id,
-                    "type": "SUSTITUTO_LOCAL",
-                    "label": f"Mamonal {sup['lead_time_local_dias']}d",
-                }
-            )
-
-    for cat_id, cat_info in used_categories.items():
-        c_irc = cat_info["max_irc"]
-        c_col = "#EF4444" if c_irc >= 85 else ("#F97316" if c_irc >= 65 else ("#EAB308" if c_irc >= 40 else "#22C55E"))
-        _add_node(
-            {
-                "id": cat_id,
-                "layer": "CATEGORIA",
-                "label": cat_info["name"],
-                "title": f"{cat_info['name']} ({cat_info['count']} repuestos)",
-                "status_color": c_col,
-                "operational_state": "OPERATIVO",
-                "irc_score": round(c_irc, 1),
-                "details": cat_info,
+                "id": f"CORR_{c['corr_id']}",
+                "corr_id": c["corr_id"],
+                "source": f"SKU_{c['source_sku']}",
+                "target": f"SKU_{c['target_sku']}",
+                "source_sku": c["source_sku"],
+                "target_sku": c["target_sku"],
+                "relation_type": rel_code,
+                "relation_label": RELATION_LABELS.get(rel_code, rel_code),
+                "required_qty": float(c["required_qty"]),
+                "label": label,
+                "note": c["note"],
+                "is_manual": bool(c["is_manual"]),
+                "target_has_shortage": shortage,
             }
         )
 
-    for sup_id, sup in used_suppliers.items():
-        _add_node(
-            {
-                "id": sup_id,
-                "layer": "ABASTECIMIENTO",
-                "label": sup["nombre_proveedor"],
-                "title": f"Proveedor Local {sup['zona']} · LT {sup['lead_time_local_dias']}d",
-                "status_color": "#10B981",
-                "operational_state": "OPERATIVO",
-                "irc_score": 10.0,
-                "details": {**sup, "tipo": "PROVEEDOR_LOCAL_MAMONAL"},
-            }
-        )
-
-    for dup in duplicates:
-        s_id = f"SKU_{dup['source_sku']}"
-        t_id = f"SKU_{dup['target_sku']}"
-        if s_id in seen_nodes and t_id in seen_nodes:
-            edges.append(
-                {
-                    "id": f"DUP_{s_id}_{t_id}",
-                    "source": s_id,
-                    "target": t_id,
-                    "type": "DUPLICADO_DE",
-                    "label": f"Sim {int(dup['score_similitud'] * 100)}%",
-                }
-            )
-
-    total_frozen_cap = sum(x["metrics"]["capital_congelado_cop"] for x in enriched_skus)
-    frozen_count = sum(1 for x in enriched_skus if x["metrics"]["es_capital_congelado"])
-    crit_irc_count = sum(1 for x in enriched_skus if x["metrics"]["irc_score"] >= 65)
-    local_candidates = sum(1 for x in enriched_skus if x["metrics"]["can_local_sourcing"])
-    dup_savings = sum(d["ahorro_deduplicacion_cop"] for d in duplicates)
-
-    # Actualizar puntuaciones agregadas en sku_analytics_results si existen columnas o devolver KPIs
+    duplicates = _detect_duplicates_nlp(filtered_mats)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
     return {
         "currency": currency,
         "compute_ms": elapsed_ms,
-        "environment": {
-            **latest_env,
-            "corrosivity_used": round(eff_corr, 3),
-            "electricity_tariff_cop_kwh": ELECTRICITY_TARIFF_COP_KWH,
-        },
+        "focus_sku": clean_focus,
+        "relation_types": [
+            {"id": k, "label": v} for k, v in RELATION_LABELS.items()
+        ],
         "summary": {
-            "total_nodes": len(nodes),
-            "total_edges": len(edges),
-            "evaluated_skus": len(enriched_skus),
-            "shown_skus": len(shown_skus),
-            "critical_irc_skus": crit_irc_count,
-            "frozen_capital_skus": frozen_count,
-            "frozen_capital_cop": round(total_frozen_cap, 2),
-            "local_sourcing_candidates": local_candidates,
+            "total_materials": len(filtered_mats),
+            "shown_materials": len(nodes),
+            "total_correlations": len(active_corrs),
+            "shown_correlations": len(edges),
+            "critical_materials": critical_count,
+            "incomplete_kits_count": incomplete_kits_count,
             "duplicate_pairs": len(duplicates),
-            "duplicate_savings_cop": round(dup_savings, 2),
-            "max_irc": max((x["metrics"]["irc_score"] for x in enriched_skus), default=0.0),
         },
         "nodes": nodes,
         "edges": edges,
-        "top_skus": [
+        "correlations": [
             {
-                "material_id": x["material"]["material_id"],
-                "nombre": x["material"]["nombre"],
-                "bodega": x["material"]["bodega"],
-                "ubicacion": x["material"]["ubicacion"],
-                "categoria_funcional": x["taxonomy"]["categoria_funcional"],
-                "stock_actual": x["material"]["stock_actual"],
-                "costo_unitario": x["material"]["costo_unitario"],
-                "machines": [mq["tag_equipo"] for mq in x["machines"]],
-                **x["metrics"],
+                **c,
+                "relation_label": RELATION_LABELS.get(c["relation_type"], c["relation_type"]),
+                "source_name": mat_by_sku[c["source_sku"]]["nombre"],
+                "source_stock": int(mat_by_sku[c["source_sku"]]["stock_actual"]),
+                "source_unit": mat_by_sku[c["source_sku"]]["unidad_medida"],
+                "target_name": mat_by_sku[c["target_sku"]]["nombre"],
+                "target_stock": int(mat_by_sku[c["target_sku"]]["stock_actual"]),
+                "target_unit": mat_by_sku[c["target_sku"]]["unidad_medida"],
+                "target_status": mat_by_sku[c["target_sku"]]["status"],
             }
-            for x in enriched_skus[:25]
+            for c in active_corrs
+            if c["source_sku"] in shown_set or c["target_sku"] in shown_set
+        ],
+        "material_options": [
+            {
+                "material_id": m["material_id"],
+                "nombre": m["nombre"],
+                "categoria": m["categoria"],
+                "bodega": m["bodega"],
+                "stock_actual": int(m["stock_actual"]),
+                "rop": int(m["rop"]),
+                "unidad_medida": m["unidad_medida"],
+                "status": m["status"],
+            }
+            for m in filtered_mats
         ],
         "duplicates": duplicates,
-        "processes": PROCESS_DEFINITIONS,
-        "local_suppliers_count": len(suppliers),
     }
 
 
 def run_graph_what_if(
     conn: sqlite3.Connection,
     delay_days: int = 0,
+    mount_qty: int = 1,
+    focus_sku: str = "",
+    warehouse: str = "ALL",
+    relation_type: str = "ALL",
+    # Campos heredados aceptados pero no usados para precios
     budget_cap: float | None = None,
     corrosivity_index: float | None = None,
     service_level_target: float = 0.95,
-    warehouse: str = "ALL",
     process_filter: str = "ALL",
 ) -> dict[str, Any]:
-    """Simulador What-If (< 50 ms) con mochila Knapsack, retrasos aduaneros y severidad C5-M."""
+    """Simulador operativo de montaje y retrasos de entrega (cero estimaciones monetarias)."""
+    del budget_cap, corrosivity_index, service_level_target, process_filter
     t0 = time.perf_counter()
-    ensure_graph_seeded(conn)
-    latest_env = _get_latest_env(conn)
-    base_corr = float(latest_env.get("indice_corrosividad_calculado") or 0.35)
-    sim_corr = float(corrosivity_index) if corrosivity_index is not None else base_corr
+    ensure_material_correlations_seeded(conn)
 
-    machines = {r["asset_id"]: dict(r) for r in conn.execute("SELECT * FROM assets_machines").fetchall()}
-    tax_map = {r["sku_id"]: dict(r) for r in conn.execute("SELECT * FROM part_taxonomy_catalog").fetchall()}
-    links = [dict(r) for r in conn.execute("SELECT * FROM part_asset_links").fetchall()]
-    suppliers = [dict(r) for r in conn.execute("SELECT * FROM local_suppliers_mamonal").fetchall()]
-    mats = list_materials(conn, warehouse=warehouse if warehouse != "ALL" else None)
+    all_mats = list_materials(conn)
+    mat_by_sku = {m["material_id"]: m for m in all_mats}
+    scoped_mats = (
+        [m for m in all_mats if m["bodega"] == warehouse]
+        if warehouse and warehouse != "ALL"
+        else list(all_mats)
+    )
+    all_corrs = _load_correlations(conn)
+    out_adj: dict[str, list[dict[str, Any]]] = {}
+    in_adj: dict[str, list[dict[str, Any]]] = {}
+    for c in all_corrs:
+        if c["source_sku"] not in mat_by_sku or c["target_sku"] not in mat_by_sku:
+            continue
+        if relation_type != "ALL" and c["relation_type"] != relation_type:
+            continue
+        out_adj.setdefault(c["source_sku"], []).append(c)
+        in_adj.setdefault(c["target_sku"], []).append(c)
 
-    links_by_sku: dict[str, list[dict[str, Any]]] = {}
-    for lk in links:
-        links_by_sku.setdefault(lk["sku_id"], []).append(lk)
+    clean_focus = (focus_sku or "").strip()
+    if clean_focus.startswith("SKU_"):
+        clean_focus = clean_focus[4:]
 
-    items: list[dict[str, Any]] = []
     base_crit = 0
     sim_crit = 0
-    base_cap_req = 0.0
-    sim_cap_req = 0.0
-    base_risk_cop = 0.0
-    sim_risk_cop = 0.0
-    processes_base_risk: set[str] = set()
-    processes_sim_risk: set[str] = set()
     lt_sum = 0.0
+    delayed_skus: list[dict[str, Any]] = []
 
-    for m in mats:
+    for m in scoped_mats:
         sku = m["material_id"]
-        tax = tax_map.get(sku) or {"categoria_funcional": "Potencia Eléctrica y Auxiliares", "local_sourcing_score": 0.7}
-        linked_maqs = [machines[lk["asset_id"]] for lk in links_by_sku.get(sku, []) if lk["asset_id"] in machines]
-        if process_filter != "ALL" and not any(mq["unidad_proceso"] == process_filter for mq in linked_maqs):
-            continue
-
-        base_m = _compute_sku_irc_and_metrics(
-            m, tax, linked_maqs, suppliers, corrosivity=base_corr, delay_days=0, service_level_target=0.95
-        )
-        sim_m = _compute_sku_irc_and_metrics(
-            m, tax, linked_maqs, suppliers, corrosivity=sim_corr, delay_days=delay_days, service_level_target=service_level_target
-        )
-
-        unit_cost = float(m.get("costo_unitario") or 0.0)
-        base_cost = base_m["sim_order_qty"] * unit_cost
-        sim_cost = sim_m["sim_order_qty"] * unit_cost
-        base_cap_req += base_cost
-        sim_cap_req += sim_cost
-
-        b_risk = base_m["p_quiebre"] * base_m["lucro_cesante_hora_cop"] * 24.0
-        s_risk = sim_m["p_quiebre"] * sim_m["lucro_cesante_hora_cop"] * 24.0
-        base_risk_cop += b_risk
-        sim_risk_cop += s_risk
-        lt_sum += sim_m["sim_lt_dias"]
-
-        if base_m["irc_score"] >= 65:
+        if m["status"] == "critical":
             base_crit += 1
-            for mq in linked_maqs:
-                processes_base_risk.add(mq["unidad_proceso"])
-        if sim_m["irc_score"] >= 65:
+        sim_rop, sim_status, sim_status_label = _simulate_material_rop(m, delay_days)
+        if sim_status == "critical":
             sim_crit += 1
-            for mq in linked_maqs:
-                processes_sim_risk.add(mq["unidad_proceso"])
+        eff_lt = int(m.get("lead_time_dias") or 30) + delay_days
+        lt_sum += eff_lt
 
-        if sim_m["sim_order_qty"] > 0 or sim_m["irc_score"] >= 40:
-            net_cost = sim_cost
-            channel = "COMPRA_DIRECTA"
-            if sim_m["es_capital_congelado"] or (m.get("planta_alterna_excedente") or "").strip():
-                net_cost = sim_cost * 0.12
-                channel = "STO_INTERBODEGA"
-            elif sim_m["can_local_sourcing"]:
-                net_cost = sim_cost * 0.85
-                channel = "LOCAL_MAMONAL"
-
-            items.append(
+        net_pos = int(m.get("net_position", m["stock_actual"]))
+        sim_order_qty = max(0, sim_rop + int(round(float(m.get("daily_demand") or 0.0) * 30)) - net_pos)
+        if sim_status in ("critical", "warning") or sim_order_qty > 0:
+            affected_parents = [
+                f"{c['source_sku']} ({mat_by_sku[c['source_sku']]['nombre']})"
+                for c in in_adj.get(sku, [])[:3]
+                if c["source_sku"] in mat_by_sku
+            ]
+            delayed_skus.append(
                 {
                     "material_id": sku,
                     "nombre": m["nombre"],
                     "bodega": m["bodega"],
-                    "irc_base": base_m["irc_score"],
-                    "irc_sim": sim_m["irc_score"],
-                    "rao_asimetria": sim_m["rao_asimetria"],
-                    "sim_order_qty": sim_m["sim_order_qty"],
-                    "gross_cost_cop": round(sim_cost, 2),
-                    "net_cost_cop": round(net_cost, 2),
-                    "avoided_risk_cop": round(s_risk, 2),
-                    "ratio_eficiencia": round(s_risk / max(1.0, net_cost), 3),
-                    "channel": channel,
-                    "local_supplier_name": sim_m["local_supplier_name"],
-                    "sto_sugerido": sim_m["sto_sugerido"],
-                    "machines": [mq["tag_equipo"] for mq in linked_maqs],
-                    "processes": list({mq["unidad_proceso"] for mq in linked_maqs}),
+                    "stock_actual": int(m["stock_actual"]),
+                    "stock_transito": int(m.get("stock_transito") or 0),
+                    "base_rop": int(m["rop"]),
+                    "sim_rop": sim_rop,
+                    "sim_order_qty": sim_order_qty,
+                    "unidad_medida": m["unidad_medida"],
+                    "sim_status": sim_status,
+                    "sim_status_label": sim_status_label,
+                    "correlated_count": len(out_adj.get(sku, [])) + len(in_adj.get(sku, [])),
+                    "affected_parents": affected_parents,
                 }
             )
 
-    # Optimización mochila (Knapsack greedy por ratio ΔRiesgo / Costo Neto)
-    sto_or_local = [it for it in items if it["channel"] in ("STO_INTERBODEGA", "LOCAL_MAMONAL")]
-    buy_pool = [it for it in items if it["channel"] == "COMPRA_DIRECTA"]
-    buy_pool.sort(key=lambda it: (-it["ratio_eficiencia"], -it["irc_sim"]))
-    sto_or_local.sort(key=lambda it: (-it["irc_sim"], -it["avoided_risk_cop"]))
+    delayed_skus.sort(
+        key=lambda x: (
+            0 if x["sim_status"] == "critical" else 1,
+            -x["correlated_count"],
+            -x["sim_order_qty"],
+        )
+    )
 
-    prioritize_buy: list[dict[str, Any]] = []
-    postpone_items: list[dict[str, Any]] = []
-    budget_used = 0.0
-    residual_risk_cop = 0.0
-    uncovered_processes: set[str] = set()
+    # Evaluar kits de montaje (material principal + sus correlacionados) para mount_qty unidades
+    blocked_kits: list[dict[str, Any]] = []
+    ready_kits: list[dict[str, Any]] = []
+    missing_units_total = 0
 
-    # Primero contabilizar las soluciones STO/Mamonal en presupuesto si hay tope
-    remaining_budget = float(budget_cap) if budget_cap is not None else float("inf")
-    resolved_alt: list[dict[str, Any]] = []
-    for it in sto_or_local:
-        if it["net_cost_cop"] <= remaining_budget:
-            remaining_budget -= it["net_cost_cop"]
-            budget_used += it["net_cost_cop"]
-            resolved_alt.append(it)
+    eval_parents = (
+        [mat_by_sku[clean_focus]]
+        if clean_focus and clean_focus in mat_by_sku
+        else [m for m in scoped_mats if out_adj.get(m["material_id"])]
+    )
+
+    for parent in eval_parents:
+        psku = parent["material_id"]
+        deps = out_adj.get(psku, [])
+        if not deps:
+            continue
+        dep_checks: list[dict[str, Any]] = []
+        kit_missing_items = 0
+        for d in deps:
+            dmat = mat_by_sku[d["target_sku"]]
+            req = max(1, math.ceil(float(d["required_qty"]) * mount_qty))
+            avail = int(dmat["stock_actual"])
+            missing = max(0, req - avail)
+            if missing > 0:
+                kit_missing_items += 1
+                missing_units_total += missing
+            dep_checks.append(
+                {
+                    "material_id": dmat["material_id"],
+                    "nombre": dmat["nombre"],
+                    "bodega": dmat["bodega"],
+                    "relation_label": RELATION_LABELS.get(d["relation_type"], d["relation_type"]),
+                    "required_qty": req,
+                    "available_stock": avail,
+                    "stock_transito": int(dmat.get("stock_transito") or 0),
+                    "missing_qty": missing,
+                    "unidad_medida": dmat["unidad_medida"],
+                    "ready": missing == 0,
+                }
+            )
+        parent_shortage = max(0, mount_qty - int(parent["stock_actual"]))
+        entry = {
+            "parent_sku": psku,
+            "parent_name": parent["nombre"],
+            "bodega": parent["bodega"],
+            "mount_qty": mount_qty,
+            "parent_stock": int(parent["stock_actual"]),
+            "parent_shortage": parent_shortage,
+            "dependencies_count": len(dep_checks),
+            "missing_dependencies_count": kit_missing_items,
+            "kit_ready": kit_missing_items == 0 and parent_shortage == 0,
+            "dependencies": dep_checks,
+        }
+        if entry["kit_ready"]:
+            ready_kits.append(entry)
         else:
-            postpone_items.append(it)
-            residual_risk_cop += it["avoided_risk_cop"]
-            uncovered_processes.update(it["processes"])
+            blocked_kits.append(entry)
 
-    for it in buy_pool:
-        if it["net_cost_cop"] <= remaining_budget:
-            remaining_budget -= it["net_cost_cop"]
-            budget_used += it["net_cost_cop"]
-            prioritize_buy.append(it)
-        else:
-            postpone_items.append(it)
-            residual_risk_cop += it["avoided_risk_cop"]
-            uncovered_processes.update(it["processes"])
-
-    count_eval = max(1, len(mats))
+    blocked_kits.sort(key=lambda k: (-k["missing_dependencies_count"], -k["parent_shortage"], k["parent_sku"]))
+    count_eval = max(1, len(scoped_mats))
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
     return {
         "compute_ms": elapsed_ms,
         "params": {
             "delay_days": delay_days,
-            "budget_cap": budget_cap,
-            "corrosivity_index": round(sim_corr, 3),
-            "service_level_target": service_level_target,
+            "mount_qty": mount_qty,
+            "focus_sku": clean_focus,
+            "warehouse": warehouse,
+            "relation_type": relation_type,
         },
         "deltas": {
             "base_critical_skus": base_crit,
             "sim_critical_skus": sim_crit,
             "delta_critical_skus": sim_crit - base_crit,
-            "base_capital_cop": round(base_cap_req, 2),
-            "sim_capital_cop": round(sim_cap_req, 2),
-            "delta_capital_cop": round(sim_cap_req - base_cap_req, 2),
-            "base_risk_cop": round(base_risk_cop, 2),
-            "sim_risk_cop": round(sim_risk_cop, 2),
-            "delta_risk_cop": round(sim_risk_cop - base_risk_cop, 2),
-            "base_processes_at_risk": len(processes_base_risk),
-            "sim_processes_at_risk": len(processes_sim_risk),
-            "delta_processes_at_risk": len(processes_sim_risk) - len(processes_base_risk),
             "avg_lead_time_dias": round(lt_sum / count_eval, 1),
-            "budget_used_cop": round(budget_used, 2),
-            "residual_uncovered_risk_cop": round(residual_risk_cop, 2),
-            "uncovered_processes": sorted(uncovered_processes),
+            "total_kits_evaluated": len(blocked_kits) + len(ready_kits),
+            "ready_kits_count": len(ready_kits),
+            "blocked_kits_count": len(blocked_kits),
+            "missing_units_total": missing_units_total,
         },
-        "prioritize_buy": prioritize_buy[:12],
-        "resolve_via_sto_or_local": resolved_alt[:12],
-        "postpone_items": postpone_items[:12],
+        "blocked_kits": blocked_kits[:20],
+        "ready_kits": ready_kits[:20],
+        "delayed_skus": delayed_skus[:25],
     }
 
 
 def simulate_cascade_failure(
     conn: sqlite3.Connection,
     node_id: str,
+    mount_qty: int = 1,
     delay_days: int = 0,
     corrosivity_index: float | None = None,
 ) -> dict[str, Any]:
-    """Propagación BFS/DFS en cascada al simular falla de una pieza (SKU) o máquina."""
+    """Propagación BFS sobre correlaciones entre materiales: muestra qué montajes y piezas quedan bloqueados."""
+    del delay_days, corrosivity_index
     t0 = time.perf_counter()
-    ensure_graph_seeded(conn)
-    latest_env = _get_latest_env(conn)
-    eff_corr = (
-        float(corrosivity_index)
-        if corrosivity_index is not None
-        else float(latest_env.get("indice_corrosividad_calculado") or 0.35)
-    )
+    ensure_material_correlations_seeded(conn)
 
     clean_id = (node_id or "").strip()
-    machines = {r["asset_id"]: dict(r) for r in conn.execute("SELECT * FROM assets_machines").fetchall()}
-    processes = {p["process_id"]: p for p in PROCESS_DEFINITIONS}
-    deps = [dict(r) for r in conn.execute("SELECT * FROM asset_dependencies").fetchall()]
-    links = [dict(r) for r in conn.execute("SELECT * FROM part_asset_links").fetchall()]
-    tax_map = {r["sku_id"]: dict(r) for r in conn.execute("SELECT * FROM part_taxonomy_catalog").fetchall()}
-    suppliers = [dict(r) for r in conn.execute("SELECT * FROM local_suppliers_mamonal").fetchall()]
-    mats = {m["material_id"]: m for m in list_materials(conn)}
-
-    node_states: dict[str, str] = {}
-    node_colors: dict[str, str] = {}
-    domino_steps: list[dict[str, str]] = []
-    highlighted_edges: list[str] = []
-
-    adj: dict[str, list[dict[str, Any]]] = {}
-    for dep in deps:
-        adj.setdefault(dep["origen_id"], []).append(dep)
-
-    queue: deque[tuple[str, str]] = deque()
-    origin_label = clean_id
-    sku_focus: dict[str, Any] | None = None
-    sku_metrics: dict[str, Any] | None = None
-
     raw_sku = clean_id[4:] if clean_id.startswith("SKU_") else clean_id
-    if raw_sku in mats:
-        sku_focus = mats[raw_sku]
-        sku_node = f"SKU_{raw_sku}"
-        node_states[sku_node] = "FALLA"
-        node_colors[sku_node] = "#EF4444"
-        origin_label = f"{raw_sku} ({sku_focus['nombre']})"
-        sku_links = [lk for lk in links if lk["sku_id"] == raw_sku and lk["asset_id"] in machines]
-        linked_maqs = [machines[lk["asset_id"]] for lk in sku_links]
-        sku_metrics = _compute_sku_irc_and_metrics(
-            sku_focus,
-            tax_map.get(raw_sku) or {},
-            linked_maqs,
-            suppliers,
-            corrosivity=eff_corr,
-            delay_days=delay_days,
-        )
-        for lk in sku_links:
-            a_id = lk["asset_id"]
-            mq = machines[a_id]
-            state = "EN_PAUSA" if lk["detiene_equipo"] else "DEGRADADO"
-            node_states[a_id] = state
-            node_colors[a_id] = "#F97316" if state == "EN_PAUSA" else "#EAB308"
-            highlighted_edges.append(f"INS_{sku_node}_{a_id}")
+
+    mats = {m["material_id"]: m for m in list_materials(conn)}
+    if raw_sku not in mats:
+        raise LookupError(f"Material '{node_id}' no encontrado en el grafo de correlaciones.")
+
+    all_corrs = _load_correlations(conn)
+    out_adj: dict[str, list[dict[str, Any]]] = {}
+    in_adj: dict[str, list[dict[str, Any]]] = {}
+    for c in all_corrs:
+        if c["source_sku"] in mats and c["target_sku"] in mats:
+            out_adj.setdefault(c["source_sku"], []).append(c)
+            in_adj.setdefault(c["target_sku"], []).append(c)
+
+    origin_mat = mats[raw_sku]
+    origin_node = f"SKU_{raw_sku}"
+    node_states: dict[str, str] = {origin_node: "INDISPONIBLE"}
+    node_colors: dict[str, str] = {origin_node: "#EF4444"}
+    highlighted_edges: list[str] = []
+    seen_edges: set[str] = set()
+    domino_steps: list[dict[str, Any]] = []
+    affected_equipment: set[str] = set()
+    if origin_mat.get("tag_equipo"):
+        affected_equipment.add(str(origin_mat["tag_equipo"]))
+
+    def _add_edge(corr_id: int) -> None:
+        eid = f"CORR_{corr_id}"
+        if eid not in seen_edges:
+            seen_edges.add(eid)
+            highlighted_edges.append(eid)
+
+    # 1. Propagar hacia arriba (qué materiales/montajes dependen de raw_sku y quedan bloqueados)
+    visited_corrs: set[int] = set()
+    queue: deque[tuple[str, int]] = deque([(raw_sku, 0)])
+    blocked_skus: set[str] = set()
+
+    while queue:
+        curr_sku, depth = queue.popleft()
+        if depth >= 2:
+            continue
+        for c in in_adj.get(curr_sku, []):
+            if c["corr_id"] in visited_corrs:
+                continue
+            visited_corrs.add(c["corr_id"])
+            parent_sku = c["source_sku"]
+            parent_mat = mats[parent_sku]
+            p_node = f"SKU_{parent_sku}"
+            next_state = "BLOQUEADO" if depth == 0 else "IMPACTO_INDIRECTO"
+            if p_node not in node_states:
+                node_states[p_node] = next_state
+                node_colors[p_node] = "#F97316" if depth == 0 else "#F59E0B"
+            blocked_skus.add(parent_sku)
+            _add_edge(c["corr_id"])
+            if parent_mat.get("tag_equipo"):
+                affected_equipment.add(str(parent_mat["tag_equipo"]))
             domino_steps.append(
                 {
                     "step": len(domino_steps) + 1,
-                    "from": raw_sku,
-                    "to": mq["tag_equipo"],
-                    "link_type": "BLOQUEANTE" if lk["detiene_equipo"] else "DEGRADACION",
-                    "impact": f"Quiebre de {raw_sku} deja {mq['nombre_equipo']} en estado {state}.",
+                    "from": curr_sku,
+                    "to": parent_sku,
+                    "link_type": RELATION_LABELS.get(c["relation_type"], c["relation_type"]),
+                    "impact": (
+                        f"Sin {origin_mat['nombre'] if depth == 0 else curr_sku}, queda bloqueado el montaje/uso de "
+                        f"{parent_mat['nombre']} ({c['note']})."
+                    ),
                 }
             )
-            queue.append((a_id, state))
-    elif clean_id in machines:
-        mq = machines[clean_id]
-        node_states[clean_id] = "FALLA"
-        node_colors[clean_id] = "#EF4444"
-        origin_label = f"{mq['tag_equipo']} ({mq['nombre_equipo']})"
-        queue.append((clean_id, "EN_PAUSA"))
-    else:
-        raise LookupError(f"Nodo '{node_id}' no encontrado en el grafo de KRONOS.")
+            queue.append((parent_sku, depth + 1))
 
-    # BFS de propagación sobre dependencias de máquinas y procesos
-    visited_edges: set[int] = set()
-    while queue:
-        curr_id, curr_state = queue.popleft()
-        for dep in adj.get(curr_id, []):
-            if dep["dep_id"] in visited_edges:
+    # 2. Propagación BFS hacia abajo sobre dependencias salientes (hasta 2 saltos)
+    missing_deps_count = 0
+    down_queue: deque[tuple[str, int]] = deque([(raw_sku, 0)])
+    down_visited: set[str] = {raw_sku}
+    visited_down_corrs: set[int] = set()
+
+    while down_queue:
+        curr_sku, depth = down_queue.popleft()
+        if depth >= 2:
+            continue
+        for c in out_adj.get(curr_sku, []):
+            if c["corr_id"] in visited_down_corrs:
                 continue
-            visited_edges.add(dep["dep_id"])
-            dst = dep["destino_id"]
-            ltype = dep["tipo_enlace"]
+            visited_down_corrs.add(c["corr_id"])
+            dep_sku = c["target_sku"]
+            dep_mat = mats[dep_sku]
+            d_node = f"SKU_{dep_sku}"
+            _add_edge(c["corr_id"])
+            if dep_mat.get("tag_equipo"):
+                affected_equipment.add(str(dep_mat["tag_equipo"]))
 
-            if ltype == "SERIE_BLOQUEANTE" and curr_state in ("FALLA", "EN_PAUSA"):
-                next_state = "EN_PAUSA"
-            elif ltype == "REDUNDANTE_N1":
-                # Si otra bomba/respaldo ya falló o está en pausa, colapsa a EN_PAUSA; si hay respaldo sano, DEGRADADO
-                prev_dst_state = node_states.get(dst)
-                next_state = "EN_PAUSA" if prev_dst_state == "DEGRADADO" else "DEGRADADO"
+            if depth == 0:
+                req = max(1, math.ceil(float(c["required_qty"]) * mount_qty))
+                avail = int(dep_mat["stock_actual"])
+                if avail < req:
+                    missing_deps_count += 1
+                    node_states[d_node] = "FALTANTE_PARA_KIT"
+                    node_colors[d_node] = "#EF4444"
+                    domino_steps.append(
+                        {
+                            "step": len(domino_steps) + 1,
+                            "from": curr_sku,
+                            "to": dep_sku,
+                            "link_type": RELATION_LABELS.get(c["relation_type"], c["relation_type"]),
+                            "impact": (
+                                f"Para {mount_qty}× {curr_sku} se requieren {req} {dep_mat['unidad_medida']} de "
+                                f"{dep_mat['nombre']} (stock actual: {avail} -> faltan {req - avail})."
+                            ),
+                        }
+                    )
+                else:
+                    node_states.setdefault(d_node, "CUBIERTO")
+                    node_colors.setdefault(d_node, "#22C55E")
             else:
-                next_state = "DEGRADADO"
+                node_states.setdefault(d_node, "IMPACTO_INDIRECTO")
+                node_colors.setdefault(d_node, "#F59E0B")
+                if len(domino_steps) < 12:
+                    domino_steps.append(
+                        {
+                            "step": len(domino_steps) + 1,
+                            "from": curr_sku,
+                            "to": dep_sku,
+                            "link_type": RELATION_LABELS.get(c["relation_type"], c["relation_type"]),
+                            "impact": (
+                                f"Impacto secundario en cadena hacia {dep_mat['nombre']} ({c['note']})."
+                            ),
+                        }
+                    )
 
-            # Escalar solo si el nuevo estado es más severo
-            rank = {"OPERATIVO": 0, "DEGRADADO": 1, "EN_PAUSA": 2, "FALLA": 3}
-            if rank.get(next_state, 0) >= rank.get(node_states.get(dst, "OPERATIVO"), 0):
-                node_states[dst] = next_state
-                node_colors[dst] = "#F97316" if next_state == "EN_PAUSA" else "#EAB308"
-                highlighted_edges.append(f"DEP_{dep['dep_id']}")
-                dst_name = (
-                    processes[dst]["name"] if dst in processes else machines.get(dst, {}).get("nombre_equipo", dst)
-                )
-                domino_steps.append(
-                    {
-                        "step": len(domino_steps) + 1,
-                        "from": curr_id.replace("MAQ_", ""),
-                        "to": dst_name,
-                        "link_type": ltype,
-                        "impact": f"{dep['descripcion_flujo']} -> estado {next_state}.",
-                    }
-                )
-                if dst in machines:
-                    queue.append((dst, next_state))
+            if dep_sku not in down_visited:
+                down_visited.add(dep_sku)
+                down_queue.append((dep_sku, depth + 1))
 
-    # Calcular pérdidas horarias, por minuto y sobrecosto energético ($857 COP/kWh)
-    stopped_procs = [pid for pid, p in processes.items() if node_states.get(pid) == "EN_PAUSA"]
-    degraded_procs = [pid for pid, p in processes.items() if node_states.get(pid) == "DEGRADADO"]
-    paused_machines = [aid for aid in machines if node_states.get(aid) in ("FALLA", "EN_PAUSA")]
-    degraded_machines = [aid for aid in machines if node_states.get(aid) == "DEGRADADO"]
-
-    downtime_hour_cop = 0.0
-    energy_surcharge_hour_cop = 0.0
-    for pid in stopped_procs:
-        downtime_hour_cop += processes[pid]["costo_parada_hora_cop"]
-    for pid in degraded_procs:
-        downtime_hour_cop += processes[pid]["costo_parada_hora_cop"] * 0.25
-        energy_surcharge_hour_cop += processes[pid]["consumo_kw"] * 0.18 * ELECTRICITY_TARIFF_COP_KWH
-    for aid in degraded_machines:
-        energy_surcharge_hour_cop += machines[aid]["consumo_kw"] * 0.15 * ELECTRICITY_TARIFF_COP_KWH
-
-    total_loss_hour = downtime_hour_cop + energy_surcharge_hour_cop
-    total_loss_minute = total_loss_hour / 60.0
-
-    # Comparación de horizonte de reposición: Importar vs STO vs Local Mamonal
-    import_days = (sku_metrics["sim_lt_dias"] if sku_metrics else 60)
-    sto_days = 3
-    local_days = (sku_metrics["local_lead_time_dias"] if sku_metrics and sku_metrics["local_lead_time_dias"] else 10)
-    import_loss = total_loss_hour * 24.0 * import_days
-    sto_loss = total_loss_hour * 24.0 * sto_days
-    local_loss = total_loss_hour * 24.0 * local_days
-
-    preventive_text = (
-        f"Intervenir antes del quiebre protege {len(stopped_procs) + len(degraded_procs)} unidad(es) de proceso "
-        f"y evita perder ${total_loss_hour:,.0f} COP/hora (${import_loss:,.0f} COP si se espera importación de {import_days}d)."
-    )
-    recommended_action = (
-        f"Ejecutar traslado STO interna (3 días, ahorra ${import_loss - sto_loss:,.0f} COP)"
-        if (sku_metrics and sku_metrics["es_capital_congelado"])
-        else (
-            f"Activar proveedor certificado Mamonal ({sku_metrics['local_supplier_name']}, {local_days}d)"
-            if (sku_metrics and sku_metrics["can_local_sourcing"] and sku_metrics["local_supplier_name"])
-            else "Priorizar compra urgente y adelantar orden PM02 con confirmación del planeador."
+    if missing_deps_count > 0:
+        recommended_action = (
+            f"Completar {missing_deps_count} material(es) dependiente(s) con stock insuficiente "
+            f"antes de ejecutar el montaje de {origin_mat['nombre']}."
         )
-    )
+    elif blocked_skus:
+        recommended_action = (
+            f"Asegurar reposición de {raw_sku}: su ausencia bloquea {len(blocked_skus)} material(es) "
+            f"correlacionados."
+        )
+    else:
+        recommended_action = (
+            f"{origin_mat['nombre']} tiene todas sus dependencias directas cubiertas en bodega."
+        )
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     return {
         "compute_ms": elapsed_ms,
-        "origin_node_id": clean_id,
-        "origin_label": origin_label,
+        "origin_node_id": origin_node,
+        "origin_label": f"{raw_sku} ({origin_mat['nombre']})",
         "node_states": node_states,
         "node_colors": node_colors,
         "highlighted_edges": highlighted_edges,
         "domino_steps": domino_steps,
-        "processes_stopped_count": len(stopped_procs),
-        "processes_degraded_count": len(degraded_procs),
-        "total_processes": len(PROCESS_DEFINITIONS),
-        "blocked_tasks_count": len(paused_machines) * 2 + len(degraded_machines),
-        "loss_per_hour_cop": round(total_loss_hour, 2),
-        "loss_per_minute_cop": round(total_loss_minute, 2),
-        "energy_surcharge_hour_cop": round(energy_surcharge_hour_cop, 2),
-        "horizon_comparison": {
-            "import_days": import_days,
-            "import_loss_cop": round(import_loss, 2),
-            "sto_days": sto_days,
-            "sto_loss_cop": round(sto_loss, 2),
-            "local_days": local_days,
-            "local_loss_cop": round(local_loss, 2),
-            "savings_local_vs_import_cop": round(max(0.0, import_loss - local_loss), 2),
-            "savings_sto_vs_import_cop": round(max(0.0, import_loss - sto_loss), 2),
-        },
-        "preventive_purpose": preventive_text,
+        "blocked_materials_count": len(blocked_skus),
+        "missing_dependencies_count": missing_deps_count,
+        "affected_equipment": sorted(affected_equipment),
         "recommended_action": recommended_action,
     }
 
@@ -1547,7 +1046,7 @@ def record_simulation_audit(
     responsible_user: str,
     human_decision: str,
 ) -> dict[str, Any]:
-    ensure_graph_seeded(conn)
+    ensure_material_correlations_seeded(conn)
     now_iso = _utc_now_iso()
     with conn:
         cur = conn.execute(
@@ -1576,7 +1075,7 @@ def record_simulation_audit(
 
 
 def list_simulation_audits(conn: sqlite3.Connection, limit: int = 50) -> list[dict[str, Any]]:
-    ensure_graph_seeded(conn)
+    ensure_material_correlations_seeded(conn)
     rows = conn.execute(
         """
         SELECT id, fecha_simulacion, tipo_escenario, parametros_json,
@@ -1599,13 +1098,13 @@ def list_simulation_audits(conn: sqlite3.Connection, limit: int = 50) -> list[di
             res_summary = {}
         out.append(
             {
-                "sim_id": int(r["id"]),
-                "fecha_simulacion": str(r["fecha_simulacion"]),
-                "tipo_escenario": str(r["tipo_escenario"]),
-                "params": params if isinstance(params, dict) else {},
-                "result_summary": res_summary if isinstance(res_summary, dict) else {},
-                "responsible_user": str(r["usuario_responsable"]),
-                "human_decision": str(r["decision_humana"]),
+                "sim_id": r["id"],
+                "fecha_simulacion": r["fecha_simulacion"],
+                "tipo_escenario": r["tipo_escenario"],
+                "params": params,
+                "result_summary": res_summary,
+                "responsible_user": r["usuario_responsable"],
+                "human_decision": r["decision_humana"],
             }
         )
     return out

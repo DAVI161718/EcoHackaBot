@@ -253,7 +253,7 @@ def _build_local_response(
             else "la operación está sin quiebres críticos activos"
         )
         bullets = [
-            f"Portafolio monitoreado: {kpis['total_skus']} SKUs en {bodegas_count} bodega(s) · Valor inventario: {_fmt_money(kpis['total_inventory_value_cop'], currency)}.",
+            f"Portafolio monitoreado: {kpis['total_skus']} SKUs en {bodegas_count} bodega(s) activas.",
             f"Estado actual: {kpis['critical_count']} críticos, {kpis['warning_count']} preventivos y {kpis['overstock_count']} en sobrestock.",
             f"Alertas activas de bodega: {len(alerts)} · Planes D/E pendientes: {pending_plans}.",
         ]
@@ -297,7 +297,7 @@ def _build_local_response(
             "bullets": [
                 "Diagnóstico general: pregúntame cómo va la bodega, alertas recientes, proveedores o planes de mantenimiento.",
                 f"Consultas de piso: ubica cualquier SKU y simula retiros (ej. '¿Dónde está {sample_sku} y qué pasa si me llevo 1?').",
-                "Analítica y finanzas: consulta clases A/B/C/D/E, códigos nuevos, quiebres ocultos ERP y capital en sobrestock.",
+                "Analítica operativa: consulta clases A/B/C/D/E, correlaciones de montaje entre materiales, quiebres ocultos ERP y sobrestock.",
             ],
             "referenced_skus": [sample_sku],
             "suggested_followups": [
@@ -312,7 +312,7 @@ def _build_local_response(
     # 4. Estado general de la bodega ("¿Cómo va la bodega?", "dame un resumen", "cuéntame todo eso")
     has_specific_topic = any(
         k in active_query
-        for k in ("proveedor", "entrega", "plan", "planes", "parada", "clase ", "sobrestock", "oculto", "alerta", "movimiento", "agotado", "sin stock")
+        for k in ("proveedor", "entrega", "plan", "planes", "parada", "clase ", "sobrestock", "oculto", "alerta", "movimiento", "agotado", "sin stock", "correlacion", "depende", "montaje", "kit")
     )
     if not has_specific_topic and (
         re.search(r"\bcomo va\b", active_query)
@@ -346,9 +346,10 @@ def _build_local_response(
         else:
             semaphore = "Operación Estable"
 
+        transit_skus = sum(1 for m in materials if int(m.get("stock_transito") or 0) > 0)
         bullets = [
             f"Salud del inventario: {kpis['critical_count']} críticos ({kpis['vital_critical_count']} Vitales), {kpis['warning_count']} preventivos, {optimal_count} óptimos y {kpis['overstock_count']} en sobrestock.",
-            f"Impacto financiero: compra recomendada {_fmt_money(kpis['recommended_purchase_cop'], currency)} · Riesgo parada evitado {_fmt_money(kpis['total_downtime_risk_avoided'], currency)} · Capital inmovilizado {_fmt_money(kpis['immobilized_capital_cop'], currency)}.",
+            f"Reposición y tránsito: {transit_skus} SKUs con unidades en tránsito · {kpis['vital_protected_count']}/{kpis['vital_total_count']} ítems Vitales cubiertos.",
         ]
         if class_counts:
             bullets.append(
@@ -367,15 +368,14 @@ def _build_local_response(
         return {
             "answer": (
                 f"{greet_prefix}La bodega está en estado «{semaphore}» con {kpis['total_skus']} repuestos monitoreados "
-                f"(valorizado en {_fmt_money(kpis['total_inventory_value_cop'], currency)}) y "
-                f"{kpis['vital_protected_count']}/{kpis['vital_total_count']} ítems Vitales cubiertos."
+                f"y {kpis['vital_protected_count']}/{kpis['vital_total_count']} ítems Vitales cubiertos."
             ),
             "bullets": bullets,
             "referenced_skus": top_refs,
             "suggested_followups": [
                 "¿Qué repuestos están críticos o sin stock?",
                 "¿Cómo van las entregas de proveedores y planes D/E?",
-                "¿Qué materiales tienen sobrestock e inmovilizan capital?",
+                "¿Qué materiales tienen sobrestock?",
             ],
             "engine": "kronos-local-ai",
             "intent": "warehouse_status",
@@ -529,25 +529,61 @@ def _build_local_response(
             "intent": "stockout_ranking",
         }
 
-    if any(k in active_query for k in ("mas caro", "mas costoso", "mayor valor")):
-        expensive = sorted(
-            materials,
-            key=lambda m: float(m["costo_unitario"]) * max(1, int(m["stock_actual"])),
-            reverse=True,
-        )[:4]
-        return {
-            "answer": (
-                f"{greet_prefix}El repuesto con mayor valor almacenado es {expensive[0]['nombre']} ({expensive[0]['material_id']})."
-            ),
-            "bullets": [
-                f"{m['material_id']} ({m['nombre']}): {m['stock_actual']} uds × {_fmt_money(m['costo_unitario'], currency)} = {_fmt_money(m['costo_unitario'] * m['stock_actual'], currency)}."
-                for m in expensive
-            ],
-            "referenced_skus": [m["material_id"] for m in expensive],
-            "suggested_followups": ["¿Qué materiales tienen sobrestock e inmovilizan capital?"],
-            "engine": "kronos-local-ai",
-            "intent": "stockout_ranking",
-        }
+    if any(k in active_query for k in ("correlacion", "relacionad", "depende", "montaje", "kit")):
+        from app.services.impact_graph import RELATION_LABELS, ensure_material_correlations_seeded
+
+        ensure_material_correlations_seeded(conn)
+        matches = _find_matching_materials(question, materials)
+        if not matches:
+            remembered = _extract_sku_from_history(history, materials)
+            if remembered:
+                matches = [remembered]
+        mat_map = {m["material_id"]: m for m in materials}
+        if matches:
+            primary = matches[0]
+            sku = primary["material_id"]
+            rows = conn.execute(
+                """
+                SELECT source_sku, target_sku, relation_type, required_qty, note
+                FROM material_correlations
+                WHERE source_sku = ? OR target_sku = ?
+                LIMIT 6
+                """,
+                (sku, sku),
+            ).fetchall()
+            if rows:
+                bullets = []
+                refs = [sku]
+                for r in rows:
+                    if r["source_sku"] == sku:
+                        other = mat_map.get(r["target_sku"])
+                        if not other:
+                            continue
+                        rel_lbl = RELATION_LABELS.get(r["relation_type"], r["relation_type"])
+                        req = int(r["required_qty"]) if float(r["required_qty"]).is_integer() else r["required_qty"]
+                        bullets.append(
+                            f"Requiere {req} {other['unidad_medida']} de {other['material_id']} ({other['nombre']}) · Stock actual: {other['stock_actual']} · {rel_lbl}."
+                        )
+                        refs.append(other["material_id"])
+                    else:
+                        other = mat_map.get(r["source_sku"])
+                        if not other:
+                            continue
+                        bullets.append(
+                            f"Es requerido por {other['material_id']} ({other['nombre']}) · Stock del padre: {other['stock_actual']} {other['unidad_medida']}."
+                        )
+                        refs.append(other["material_id"])
+                return {
+                    "answer": f"{greet_prefix}{primary['nombre']} ({sku}) tiene {len(bullets)} correlación(es) de montaje y equipo registradas:",
+                    "bullets": bullets,
+                    "referenced_skus": list(dict.fromkeys(refs))[:5],
+                    "suggested_followups": [
+                        f"¿Dónde está {sku}?",
+                        "¿Cómo va la bodega hoy?",
+                    ],
+                    "engine": "kronos-local-ai",
+                    "intent": "material_correlations",
+                }
 
     # 10. Quiebres ocultos / benchmark ERP tradicional
     if any(k in active_query for k in ("oculto", "invisible", "erp", "benchmark", "antes", "despues")):
@@ -567,17 +603,17 @@ def _build_local_response(
                 "referenced_skus": [m["material_id"] for m in top],
                 "suggested_followups": [
                     f"¿Por qué recomiendas pedir {top[0]['material_id']}?",
-                    "¿Qué materiales tienen sobrestock e inmovilizan capital?",
+                    "¿Qué materiales tienen sobrestock?",
                 ],
                 "engine": "kronos-local-ai",
                 "intent": "hidden_stockouts",
             }
 
-    # 11. Sobrestock / capital inmovilizado
-    if any(k in active_query for k in ("sobrestock", "exceso", "inmovilizado", "capital", "muerto", "dead", "sin giro")):
+    # 11. Sobrestock (solo unidades y cobertura, sin montos)
+    if any(k in active_query for k in ("sobrestock", "exceso", "muerto", "dead", "sin giro")):
         over = sorted(
             [m for m in materials if m["status"] == "overstock"],
-            key=lambda x: x["immobilized_capital"],
+            key=lambda x: int(x.get("excess_units") or x["stock_actual"]),
             reverse=True,
         )
         if not over:
@@ -591,16 +627,14 @@ def _build_local_response(
             }
         top = over[:3]
         bullets = [
-            f"{m['material_id']} ({m['nombre']}): {m['stock_actual']} uds en {m['ubicacion']} "
-            f"(máximo óptimo {m['max_optimal_stock']} uds) -> {_fmt_money(m['immobilized_capital'], currency)} inmovilizados "
-            f"(ahorro 22%: {_fmt_money(m.get('annual_holding_cost_saved', m['immobilized_capital'] * 0.22), currency)}/año)."
+            f"{m['material_id']} ({m['nombre']}): {m['stock_actual']} {m['unidad_medida']} en {m['ubicacion']} "
+            f"(máximo óptimo {m['max_optimal_stock']} uds, exceso {m.get('excess_units', 0)} uds)."
             for m in top
         ]
         return {
             "answer": (
-                f"{greet_prefix}Detecté {len(over)} materiales en sobrestock que inmovilizan {_fmt_money(kpis['immobilized_capital_cop'], currency)} "
-                f"(ahorro anual de bodega: {_fmt_money(kpis['annual_holding_cost_saved'], currency)}). "
-                f"El mayor exceso corresponde a {top[0]['nombre']} ({top[0]['material_id']})."
+                f"{greet_prefix}Detecté {len(over)} materiales en sobrestock por encima de su máximo óptimo. "
+                f"El mayor excedente en unidades corresponde a {top[0]['nombre']} ({top[0]['material_id']})."
             ),
             "bullets": bullets,
             "referenced_skus": [m["material_id"] for m in top],
@@ -707,13 +741,13 @@ def _build_local_response(
             return {
                 "answer": (
                     f"{greet_prefix}Hay {kpis['critical_count']} materiales en estado crítico ({kpis['vital_critical_count']} Vitales) "
-                    f"y {kpis['warning_count']} preventivos. Inversión recomendada: {_fmt_money(kpis['recommended_purchase_cop'], currency)}."
+                    f"y {kpis['warning_count']} preventivos que requieren reposición."
                 ),
                 "bullets": bullets,
                 "referenced_skus": [m["material_id"] for m in top_crit],
                 "suggested_followups": [
                     f"¿Dónde está {top_crit[0]['material_id']} y qué pasa si me llevo 1?",
-                    "¿Qué materiales tienen sobrestock e inmovilizan capital?",
+                    "¿Qué materiales tienen sobrestock?",
                 ],
                 "engine": "kronos-local-ai",
                 "intent": "critical_orders",
@@ -721,7 +755,7 @@ def _build_local_response(
         return {
             "answer": (
                 f"{greet_prefix}La bodega tiene {kpis['total_skus']} repuestos monitoreados sin quiebres críticos activos "
-                f"y {_fmt_money(kpis['immobilized_capital_cop'], currency)} en sobrestock."
+                f"y {kpis['overstock_count']} en sobrestock."
             ),
             "bullets": [f"Primer ítem por riesgo: {materials[0]['material_id']} ({materials[0]['nombre']})."],
             "referenced_skus": [materials[0]["material_id"]],
@@ -735,7 +769,7 @@ def _build_local_response(
     return {
         "answer": (
             f"{greet_prefix}Puedo darte información en tiempo real sobre esta bodega ({kpis['total_skus']} SKUs, "
-            f"{kpis['critical_count']} críticos, {_fmt_money(kpis['total_inventory_value_cop'], currency)} en inventario). "
+            f"{kpis['critical_count']} críticos). "
             f"Cuéntame qué deseas consultar o elige una opción:"
         ),
         "bullets": [
@@ -784,7 +818,7 @@ def _try_ollama_chat(
         for m in top_crit
     ) or "Ninguno"
     over_summary = "; ".join(
-        f"{m['material_id']}({m['nombre']}, stock={m['stock_actual']}, max={m['max_optimal_stock']}, cap={_fmt_money(m['immobilized_capital'], currency)})"
+        f"{m['material_id']}({m['nombre']}, stock={m['stock_actual']}, max={m['max_optimal_stock']}, exceso={m.get('excess_units', 0)})"
         for m in top_over
     ) or "Ninguno"
     moves_summary = "; ".join(
@@ -793,11 +827,10 @@ def _try_ollama_chat(
     ) or "Sin movimientos"
 
     context_lines = [
-        f"Dataset: {ds['name'] if ds else 'Bodega'} | Moneda: {currency} | SKUs: {kpis['total_skus']}",
+        f"Dataset: {ds['name'] if ds else 'Bodega'} | SKUs: {kpis['total_skus']}",
         f"Críticos: {kpis['critical_count']} (Vitales: {kpis['vital_critical_count']}) | Preventivos: {kpis['warning_count']} | Sobrestock: {kpis['overstock_count']}",
         f"Clases Ecopetrol: B={class_counts.get('B', 0)}, A={class_counts.get('A', 0)}, C={class_counts.get('C', 0)}, D={class_counts.get('D', 0)}, E={class_counts.get('E', 0)}",
-        f"Valor inventario: {_fmt_money(kpis['total_inventory_value_cop'], currency)} | Compra rec: {_fmt_money(kpis['recommended_purchase_cop'], currency)} | Riesgo evitado: {_fmt_money(kpis['total_downtime_risk_avoided'], currency)}",
-        f"Sobrestock inmovilizado: {_fmt_money(kpis['immobilized_capital_cop'], currency)} | Entregas proveedor a tiempo: {kpis.get('on_time_delivery_pct', 0):.1f}% | Planes D/E pendientes: {kpis.get('pending_plans_count', 0)}",
+        f"Entregas proveedor a tiempo: {kpis.get('on_time_delivery_pct', 0):.1f}% | Planes D/E pendientes: {kpis.get('pending_plans_count', 0)}",
         f"Top críticos: {crit_summary}",
         f"Top sobrestock: {over_summary}",
         f"Alertas activas ({len(alerts)}): " + ("; ".join(a["message"] for a in alerts) if alerts else "Ninguna"),

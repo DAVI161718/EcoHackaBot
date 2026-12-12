@@ -114,6 +114,7 @@ export interface MaterialSummary {
   static_erp_note: string;
   explanation: ExplanationBlock;
   image_data?: string;
+  created_at?: string;
   history: number[];
   forecast: number[];
 }
@@ -303,161 +304,167 @@ export interface FontumiActionResponse {
 
 export interface GraphNode {
   id: string;
-  layer: "PROCESO" | "MAQUINA" | "CATEGORIA" | "SKU" | "ABASTECIMIENTO";
+  material_id: string;
+  layer: "SKU";
+  hop: number;
   label: string;
   title: string;
-  category_id?: string;
-  category_name?: string;
+  categoria: string;
+  bodega: string;
+  ubicacion: string;
+  tag_equipo: string;
+  role_label: string;
+  stock_actual: number;
+  stock_transito: number;
+  net_position: number;
+  rop: number;
+  unidad_medida: string;
+  status: string;
+  status_label: string;
   status_color: string;
   operational_state: string;
-  frozen_halo?: boolean;
-  irc_score: number;
-  rao_asimetria?: number;
-  costo_parada_hora_cop?: number;
-  consumo_kw?: number;
-  factor_transicion_energetica?: number;
-  details: Record<string, unknown>;
+  outgoing_count: number;
+  incoming_count: number;
+  missing_deps_count: number;
+  kit_ready: boolean;
 }
 
 export interface GraphEdge {
   id: string;
+  corr_id: number;
   source: string;
   target: string;
-  type: string;
+  source_sku: string;
+  target_sku: string;
+  relation_type: string;
+  relation_label: string;
+  required_qty: number;
   label: string;
-  degradation_pct?: number;
+  note: string;
+  is_manual: boolean;
+  target_has_shortage: boolean;
 }
 
-export interface GraphTopSku {
+export interface MaterialCorrelationRecord {
+  corr_id: number;
+  source_sku: string;
+  target_sku: string;
+  relation_type: string;
+  relation_label: string;
+  required_qty: number;
+  note: string;
+  is_manual: number | boolean;
+  created_at: string;
+  source_name: string;
+  source_stock: number;
+  source_unit: string;
+  target_name: string;
+  target_stock: number;
+  target_unit: string;
+  target_status: string;
+}
+
+export interface GraphMaterialOption {
   material_id: string;
   nombre: string;
+  categoria: string;
   bodega: string;
-  ubicacion: string;
-  categoria_funcional: string;
   stock_actual: number;
-  costo_unitario: number;
-  machines: string[];
-  irc_score: number;
-  irc_band: string;
-  rao_asimetria: number;
-  p_quiebre: number;
-  sim_lt_dias: number;
-  sim_rop: number;
-  sim_order_qty: number;
-  lucro_cesante_hora_cop: number;
-  es_capital_congelado: boolean;
-  capital_congelado_cop: number;
-  sto_sugerido: string;
-  can_local_sourcing: boolean;
-  local_supplier_name?: string | null;
-  local_lead_time_dias?: number | null;
-  xai_breakdown: {
-    prob_quiebre_pct: number;
-    lead_time_p85_pct: number;
-    lucro_cesante_grafo_pct: number;
-    asimetria_pieza_barata_pct: number;
-    envejecimiento_c5m_pct: number;
-    multiplicador_transicion: number;
-  };
-  xai_verdict: string;
+  rop: number;
+  unidad_medida: string;
+  status: string;
 }
 
 export interface OperationalGraphResponse {
   currency: string;
   compute_ms: number;
-  environment: {
-    fecha: string;
-    fuente: string;
-    humedad_relativa_pct: number;
-    temp_c: number;
-    pm10_salinidad_idx: number;
-    indice_corrosividad_calculado: number;
-    demora_puerto_promedio_dias: number;
-    corrosivity_used: number;
-    electricity_tariff_cop_kwh: number;
-  };
+  focus_sku: string;
+  relation_types: Array<{ id: string; label: string }>;
   summary: {
-    total_nodes: number;
-    total_edges: number;
-    evaluated_skus: number;
-    shown_skus: number;
-    critical_irc_skus: number;
-    frozen_capital_skus: number;
-    frozen_capital_cop: number;
-    local_sourcing_candidates: number;
+    total_materials: number;
+    shown_materials: number;
+    total_correlations: number;
+    shown_correlations: number;
+    critical_materials: number;
+    incomplete_kits_count: number;
     duplicate_pairs: number;
-    duplicate_savings_cop: number;
-    max_irc: number;
   };
   nodes: GraphNode[];
   edges: GraphEdge[];
-  top_skus: GraphTopSku[];
+  correlations: MaterialCorrelationRecord[];
+  material_options: GraphMaterialOption[];
   duplicates: Array<{
     source_sku: string;
     target_sku: string;
     score_similitud: number;
-    ahorro_deduplicacion_cop: number;
     criterio: string;
   }>;
-  processes: Array<{
-    process_id: string;
-    name: string;
-    costo_parada_hora_cop: number;
-    consumo_kw: number;
-    factor_transicion_energetica: number;
-    tag: string;
-  }>;
-  local_suppliers_count: number;
 }
 
-export interface GraphWhatIfItem {
+export interface GraphKitDependencyCheck {
   material_id: string;
   nombre: string;
   bodega: string;
-  irc_base: number;
-  irc_sim: number;
-  rao_asimetria: number;
+  relation_label: string;
+  required_qty: number;
+  available_stock: number;
+  stock_transito: number;
+  missing_qty: number;
+  unidad_medida: string;
+  ready: boolean;
+}
+
+export interface GraphKitSimulation {
+  parent_sku: string;
+  parent_name: string;
+  bodega: string;
+  mount_qty: number;
+  parent_stock: number;
+  parent_shortage: number;
+  dependencies_count: number;
+  missing_dependencies_count: number;
+  kit_ready: boolean;
+  dependencies: GraphKitDependencyCheck[];
+}
+
+export interface GraphDelayedSku {
+  material_id: string;
+  nombre: string;
+  bodega: string;
+  stock_actual: number;
+  stock_transito: number;
+  base_rop: number;
+  sim_rop: number;
   sim_order_qty: number;
-  gross_cost_cop: number;
-  net_cost_cop: number;
-  avoided_risk_cop: number;
-  ratio_eficiencia: number;
-  channel: string;
-  local_supplier_name?: string | null;
-  sto_sugerido: string;
-  machines: string[];
-  processes: string[];
+  unidad_medida: string;
+  sim_status: string;
+  sim_status_label: string;
+  correlated_count: number;
+  affected_parents: string[];
 }
 
 export interface GraphWhatIfResponse {
   compute_ms: number;
   params: {
     delay_days: number;
-    budget_cap: number | null;
-    corrosivity_index: number;
-    service_level_target: number;
+    mount_qty: number;
+    focus_sku: string;
+    warehouse: string;
+    relation_type: string;
   };
   deltas: {
     base_critical_skus: number;
     sim_critical_skus: number;
     delta_critical_skus: number;
-    base_capital_cop: number;
-    sim_capital_cop: number;
-    delta_capital_cop: number;
-    base_risk_cop: number;
-    sim_risk_cop: number;
-    delta_risk_cop: number;
-    base_processes_at_risk: number;
-    sim_processes_at_risk: number;
-    delta_processes_at_risk: number;
     avg_lead_time_dias: number;
-    budget_used_cop: number;
-    residual_uncovered_risk_cop: number;
-    uncovered_processes: string[];
+    total_kits_evaluated: number;
+    ready_kits_count: number;
+    blocked_kits_count: number;
+    missing_units_total: number;
   };
-  prioritize_buy: GraphWhatIfItem[];
-  resolve_via_sto_or_local: GraphWhatIfItem[];
-  postpone_items: GraphWhatIfItem[];
+  blocked_kits: GraphKitSimulation[];
+  ready_kits: GraphKitSimulation[];
+  delayed_skus: GraphDelayedSku[];
 }
 
 export interface GraphFailureResponse {
@@ -474,24 +481,9 @@ export interface GraphFailureResponse {
     link_type: string;
     impact: string;
   }>;
-  processes_stopped_count: number;
-  processes_degraded_count: number;
-  total_processes: number;
-  blocked_tasks_count: number;
-  loss_per_hour_cop: number;
-  loss_per_minute_cop: number;
-  energy_surcharge_hour_cop: number;
-  horizon_comparison: {
-    import_days: number;
-    import_loss_cop: number;
-    sto_days: number;
-    sto_loss_cop: number;
-    local_days: number;
-    local_loss_cop: number;
-    savings_local_vs_import_cop: number;
-    savings_sto_vs_import_cop: number;
-  };
-  preventive_purpose: string;
+  blocked_materials_count: number;
+  missing_dependencies_count: number;
+  affected_equipment: string[];
   recommended_action: string;
 }
 

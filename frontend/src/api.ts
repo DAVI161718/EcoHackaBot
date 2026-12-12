@@ -69,7 +69,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetch(url, { ...init, headers, signal: controller.signal });
+    res = await fetch(url, { cache: "no-store", ...init, headers, signal: controller.signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new Error("Tiempo de espera agotado conectando con el servidor.");
@@ -371,35 +371,50 @@ export function triggerFontumiCall(payload: {
 
 export function fetchOperationalGraph(params: {
   warehouse?: string;
-  process_filter?: string;
+  focus_sku?: string;
+  relation_type?: string;
   only_critical?: boolean;
-  only_frozen?: boolean;
   delay_days?: number;
-  corrosivity_index?: number;
-  service_level_target?: number;
   max_skus?: number;
 }): Promise<OperationalGraphResponse> {
   const qs = new URLSearchParams();
   if (params.warehouse) qs.set("warehouse", params.warehouse);
-  if (params.process_filter) qs.set("process_filter", params.process_filter);
+  if (params.focus_sku) qs.set("focus_sku", params.focus_sku);
+  if (params.relation_type) qs.set("relation_type", params.relation_type);
   if (params.only_critical) qs.set("only_critical", "true");
-  if (params.only_frozen) qs.set("only_frozen", "true");
   if (params.delay_days !== undefined) qs.set("delay_days", String(params.delay_days));
-  if (params.corrosivity_index !== undefined)
-    qs.set("corrosivity_index", String(params.corrosivity_index));
-  if (params.service_level_target !== undefined)
-    qs.set("service_level_target", String(params.service_level_target));
   if (params.max_skus !== undefined) qs.set("max_skus", String(params.max_skus));
   return requestJson<OperationalGraphResponse>(`/api/graph?${qs.toString()}`);
 }
 
+export function createGraphCorrelation(payload: {
+  source_sku: string;
+  target_sku: string;
+  relation_type: string;
+  required_qty: number;
+  note?: string;
+}): Promise<{ ok: boolean; correlation: Record<string, unknown> }> {
+  return requestJson("/api/graph/correlations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteGraphCorrelation(
+  corrId: number
+): Promise<{ ok: boolean; deleted_corr_id: number }> {
+  return requestJson(`/api/graph/correlations/${corrId}`, {
+    method: "DELETE",
+  });
+}
+
 export function runGraphWhatIf(payload: {
   delay_days: number;
-  budget_cap: number | null;
-  corrosivity_index: number;
-  service_level_target: number;
+  mount_qty: number;
+  focus_sku: string;
   warehouse: string;
-  process_filter: string;
+  relation_type: string;
 }): Promise<GraphWhatIfResponse> {
   return requestJson<GraphWhatIfResponse>("/api/graph/what-if", {
     method: "POST",
@@ -410,8 +425,7 @@ export function runGraphWhatIf(payload: {
 
 export function simulateGraphFailure(payload: {
   node_id: string;
-  delay_days: number;
-  corrosivity_index: number;
+  mount_qty?: number;
 }): Promise<GraphFailureResponse> {
   return requestJson<GraphFailureResponse>("/api/graph/simulate-failure", {
     method: "POST",

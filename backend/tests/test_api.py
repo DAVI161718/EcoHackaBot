@@ -705,71 +705,208 @@ def test_fontumi_mcp_calls_and_kronos_mcp_endpoint(
 
 
 def test_operational_graph_whatif_cascade_and_audit(client: TestClient):
-    g = client.get("/api/graph")
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    usr = client.post("/api/auth/login", json={"username": "usuario", "password": "12345678"})
+    adm_h = {"Authorization": f"Bearer {adm.json()['token']}"}
+    usr_h = {"Authorization": f"Bearer {usr.json()['token']}"}
+
+    # Crear tubería + tornillos para verificar correlación automática y manual sin estimaciones de dinero
+    c1 = client.post(
+        "/api/materials",
+        headers=adm_h,
+        json={
+            "material_id": "MAT-TUB-01",
+            "nombre": "Tubería acero inoxidable 4 pulgadas",
+            "categoria": "Tuberías",
+            "unidad_medida": "UND",
+            "bodega": "Refinería Cartagena · B-02",
+            "stock_actual": 3,
+            "lead_time_dias": 20,
+            "costo_unitario": 1200000,
+        },
+    )
+    assert c1.status_code == 200
+
+    c2 = client.post(
+        "/api/materials",
+        headers=adm_h,
+        json={
+            "material_id": "MAT-TOR-01",
+            "nombre": "Tornillos hexagonales 1/2 pulgada",
+            "categoria": "Fijación",
+            "unidad_medida": "UND",
+            "bodega": "Refinería Cartagena · B-02",
+            "stock_actual": 6,
+            "lead_time_dias": 10,
+            "costo_unitario": 15000,
+        },
+    )
+    assert c2.status_code == 200
+
+    g = client.get("/api/graph?focus_sku=MAT-TUB-01")
     assert g.status_code == 200
     gd = g.json()
     assert gd["compute_ms"] < 500
-    layers = {n["layer"] for n in gd["nodes"]}
-    assert {"PROCESO", "MAQUINA", "CATEGORIA", "SKU", "ABASTECIMIENTO"}.issubset(layers)
-    assert gd["environment"]["electricity_tariff_cop_kwh"] == 857
-    assert gd["local_suppliers_count"] >= 15
-    assert len(gd["top_skus"]) > 0
-    top0 = gd["top_skus"][0]
-    assert 0 <= top0["irc_score"] <= 100
-    assert top0["rao_asimetria"] > 0
-    assert "prob_quiebre_pct" in top0["xai_breakdown"]
+    assert "frozen_capital_cop" not in gd["summary"]
+    assert "duplicate_savings_cop" not in gd["summary"]
+    assert gd["summary"]["total_correlations"] >= 1
+    assert any(
+        e["source_sku"] == "MAT-TUB-01" and e["target_sku"] == "MAT-TOR-01"
+        for e in gd["edges"]
+    )
 
-    # Simulador What-If con presupuesto limitado y retraso DIAN
+    # Usuario bodeguero no puede crear correlaciones
+    assert (
+        client.post(
+            "/api/graph/correlations",
+            headers=usr_h,
+            json={"source_sku": "MAT-TUB-01", "target_sku": "MAT-TOR-01", "required_qty": 8},
+        ).status_code
+        == 403
+    )
+
+    # Admin crea/actualiza correlación manual (8 tornillos por tubería)
+    corr_res = client.post(
+        "/api/graph/correlations",
+        headers=adm_h,
+        json={
+            "source_sku": "MAT-TUB-01",
+            "target_sku": "MAT-TOR-01",
+            "relation_type": "MONTAJE_CONJUNTO",
+            "required_qty": 8,
+            "note": "Tornillería de brida para montaje de tubería",
+        },
+    )
+    assert corr_res.status_code == 200
+    corr_id = corr_res.json()["correlation"]["corr_id"]
+
+    # Simulador de montaje (2 tuberías x 8 tornillos = 16 req, stock 6 -> kit bloqueado)
     wi = client.post(
         "/api/graph/what-if",
         json={
-            "delay_days": 20,
-            "budget_cap": 300000000,
-            "corrosivity_index": 0.40,
-            "service_level_target": 0.99,
+            "delay_days": 15,
+            "mount_qty": 2,
+            "focus_sku": "MAT-TUB-01",
             "warehouse": "ALL",
-            "process_filter": "ALL",
         },
     )
     assert wi.status_code == 200
     wid = wi.json()
     assert wid["compute_ms"] < 500
-    assert wid["deltas"]["avg_lead_time_dias"] >= 20
-    assert wid["deltas"]["budget_used_cop"] <= 300000000 + 1
+    assert "budget_used_cop" not in wid["deltas"]
+    assert wid["deltas"]["blocked_kits_count"] == 1
+    assert wid["blocked_kits"][0]["dependencies"][0]["missing_qty"] == 10
 
-    # Cascada N+1: falla en P-201A degrada Crudo manteniendo respaldo P-201B
-    cf_maq = client.post("/api/graph/simulate-failure", json={"node_id": "MAQ_P201A"})
-    assert cf_maq.status_code == 200
-    cf_m = cf_maq.json()
-    assert cf_m["node_states"]["MAQ_P201A"] == "FALLA"
-    assert cf_m["node_states"]["PROC_CRUDO"] == "DEGRADADO"
-    assert cf_m["loss_per_hour_cop"] > 0
-
-    # Cascada desde SKU
-    first_sku_node = f"SKU_{top0['material_id']}"
-    cf_sku = client.post("/api/graph/simulate-failure", json={"node_id": first_sku_node})
+    # Simulación de bloqueo/indisponibilidad desde tornillos afecta a tubería
+    cf_sku = client.post("/api/graph/simulate-failure", json={"node_id": "SKU_MAT-TOR-01"})
     assert cf_sku.status_code == 200
-    assert len(cf_sku.json()["domino_steps"]) >= 1
-    assert cf_sku.json()["horizon_comparison"]["import_loss_cop"] >= cf_sku.json()["horizon_comparison"]["sto_loss_cop"]
+    cfd = cf_sku.json()
+    assert "loss_per_hour_cop" not in cfd
+    assert cfd["blocked_materials_count"] >= 1
+    assert len(cfd["domino_steps"]) >= 1
+
+    # Asistente IA responde sobre correlaciones y no muestra capital inmovilizado
+    corr_chat = client.post(
+        "/api/assistant/query",
+        json={"question": "¿Qué materiales están correlacionados con MAT-TUB-01?"},
+    )
+    assert corr_chat.status_code == 200
+    assert "MAT-TOR-01" in corr_chat.json()["referenced_skus"]
+
+    status_chat = client.post("/api/assistant/query", json={"question": "¿Cómo va la bodega hoy?"})
+    assert status_chat.status_code == 200
+    joined_status = status_chat.json()["answer"] + " " + " ".join(status_chat.json()["bullets"])
+    assert "Capital inmovilizado" not in joined_status
+    assert "Riesgo parada evitado" not in joined_status
+
+    # Eliminar correlación manual
+    del_corr = client.delete(f"/api/graph/correlations/{corr_id}", headers=adm_h)
+    assert del_corr.status_code == 200
 
     # Auditoría Human-in-the-Loop
-    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
-    usr = client.post("/api/auth/login", json={"username": "usuario", "password": "12345678"})
     assert (
         client.post(
             "/api/graph/audit-decision",
-            headers={"Authorization": f"Bearer {usr.json()['token']}"},
+            headers=usr_h,
             json={"scenario_type": "WHAT_IF", "human_decision": "NO_AUTORIZADO"},
         ).status_code
         == 403
     )
     aud = client.post(
         "/api/graph/audit-decision",
-        headers={"Authorization": f"Bearer {adm.json()['token']}"},
-        json={"scenario_type": "FALLA_CASCADA", "responsible_user": "Planificador", "human_decision": "EJECUTAR_STO"},
+        headers=adm_h,
+        json={"scenario_type": "WHAT_IF", "responsible_user": "Planificador", "human_decision": "REPONER_TORNILLERIA"},
     )
     assert aud.status_code == 200
     assert aud.json()["sim_id"] >= 1
+
+
+def test_graph_cascade_highlights_multiple_visible_edges(client: TestClient):
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    adm_h = {"Authorization": f"Bearer {adm.json()['token']}"}
+
+    # Crear cadena Padre -> Medio -> Hijo + Hijo2 para probar BFS bidireccional y deduplicación
+    for sku, name, cat, stock in [
+        ("MAT-CAD-A", "Bomba Centrífuga Principal", "Bombas", 4),
+        ("MAT-CAD-B", "Sello Mecánico Intermedio", "Sellos", 5),
+        ("MAT-CAD-C", "O-Ring Viton 2in", "Sellos", 1),
+        ("MAT-CAD-D", "Perno Anclaje M16", "Fijación", 2),
+    ]:
+        r = client.post(
+            "/api/materials",
+            headers=adm_h,
+            json={
+                "material_id": sku,
+                "nombre": name,
+                "categoria": cat,
+                "unidad_medida": "UND",
+                "bodega": "Bodega Central",
+                "stock_actual": stock,
+                "lead_time_dias": 15,
+                "costo_unitario": 500000,
+            },
+        )
+        assert r.status_code == 200
+
+    for src, dst, qty in [
+        ("MAT-CAD-A", "MAT-CAD-B", 1),
+        ("MAT-CAD-B", "MAT-CAD-C", 3),
+        ("MAT-CAD-B", "MAT-CAD-D", 4),
+    ]:
+        cr = client.post(
+            "/api/graph/correlations",
+            headers=adm_h,
+            json={
+                "source_sku": src,
+                "target_sku": dst,
+                "relation_type": "MONTAJE_CONJUNTO",
+                "required_qty": qty,
+            },
+        )
+        assert cr.status_code == 200
+
+    g = client.get("/api/graph?focus_sku=MAT-CAD-B").json()
+    shown_edge_ids = {e["id"] for e in g["edges"]}
+
+    # Simular desde el nodo raíz A debe propagar 2 saltos hacia abajo (A->B, B->C, B->D) sin duplicados
+    sim_a = client.post("/api/graph/simulate-failure", json={"node_id": "SKU_MAT-CAD-A"})
+    assert sim_a.status_code == 200
+    sa = sim_a.json()
+    hi_a = sa["highlighted_edges"]
+    assert len(hi_a) == len(set(hi_a))
+    vis_a = [eid for eid in hi_a if eid in shown_edge_ids]
+    assert len(vis_a) >= 3
+
+    # Simular desde nodo intermedio B debe propagar arriba (A->B) y abajo (B->C, B->D)
+    sim_b = client.post("/api/graph/simulate-failure", json={"node_id": "SKU_MAT-CAD-B"})
+    assert sim_b.status_code == 200
+    sb = sim_b.json()
+    hi_b = sb["highlighted_edges"]
+    assert len(hi_b) == len(set(hi_b))
+    vis_b = [eid for eid in hi_b if eid in shown_edge_ids]
+    assert len(vis_b) >= 3
+    assert sb["blocked_materials_count"] >= 1
+    assert sb["missing_dependencies_count"] >= 2
 
 
 def test_shared_db_across_roles_and_blob_sync(
@@ -845,8 +982,14 @@ def test_shared_db_across_roles_and_blob_sync(
 
     def _fake_urlopen(req, timeout=8.0):
         if req.get_method() == "PUT":
+            assert req.full_url == "https://vercel.com/api/blob/?pathname=kronos-repuestos.db"
+            hdrs = {k.lower(): v for k, v in req.header_items()}
+            assert hdrs.get("x-vercel-blob-access") == "private"
+            assert hdrs.get("x-vercel-blob-store-id") == "storeabc123"
+            assert hdrs.get("x-api-version") == "13"
             uploaded_bytes.append(req.data)
-            return _FakeResp()
+            return _FakeResp(content=b'{"url":"https://storeabc123.private.blob.vercel-storage.com/kronos-repuestos.db","etag":"\\"etag1\\""}')
+        assert "cache=0" in req.full_url
         return _FakeResp(content=uploaded_bytes[-1], etag='"etag1"')
 
     monkeypatch.setattr(blob_sync.urlrequest, "urlopen", _fake_urlopen)
@@ -855,3 +998,140 @@ def test_shared_db_across_roles_and_blob_sync(
     db_file.unlink()
     assert blob_sync.pull_db_from_blob(db_file, force=True) is True
     assert db_file.exists()
+
+
+def test_newly_created_material_by_admin_appears_first_and_no_cache(client: TestClient):
+    adm = client.post("/api/auth/login", json={"username": "admin", "password": "12345678"})
+    assert adm.status_code == 200
+    adm_h = {"Authorization": f"Bearer {adm.json()['token']}"}
+
+    r1 = client.post(
+        "/api/materials",
+        headers=adm_h,
+        json={
+            "material_id": "MAT-NEW-TOP-1",
+            "nombre": "Sierra Mecánica Saludable",
+            "categoria": "Instrumentación",
+            "unidad_medida": "UND",
+            "bodega": "Bodega Central",
+            "ecopetrol_class": "B",
+            "tipo_codigo": "Nuevo",
+            "cantidad_instalada": 4,
+            "stock_actual": 20,
+            "lead_time_dias": 15,
+            "costo_unitario": 450000,
+        },
+    )
+    assert r1.status_code == 200
+    m1 = r1.json()["material"]
+    assert m1["status"] == "ok"
+    assert m1["created_at"] != ""
+
+    r2 = client.post(
+        "/api/materials",
+        headers=adm_h,
+        json={
+            "material_id": "MAT-NEW-TOP-2",
+            "nombre": "Brida Inoxidable Nueva",
+            "categoria": "Mecánico",
+            "unidad_medida": "UND",
+            "bodega": "Bodega Central",
+            "ecopetrol_class": "A",
+            "tipo_codigo": "Nuevo",
+            "cantidad_instalada": 6,
+            "stock_actual": 30,
+            "lead_time_dias": 10,
+            "costo_unitario": 250000,
+        },
+    )
+    assert r2.status_code == 200
+
+    dash = client.get("/api/dashboard?warehouse=ALL&status=all", headers=adm_h)
+    assert dash.status_code == 200
+    assert "no-store" in dash.headers.get("cache-control", "").lower()
+    mats = dash.json()["materials"]
+    assert mats[0]["material_id"] == "MAT-NEW-TOP-2"
+    assert mats[1]["material_id"] == "MAT-NEW-TOP-1"
+
+
+def test_blob_sync_immediate_cross_request_refresh_and_error_safety(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    import sqlite3 as _sq
+    from urllib import error as _urlerr
+    from app.services import blob_sync
+
+    db_file = tmp_path / "cross_req.db"
+    c = _sq.connect(str(db_file))
+    c.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+    c.execute("INSERT INTO t (id) VALUES (1)")
+    c.commit()
+    c.close()
+    payload_v1 = db_file.read_bytes()
+
+    c = _sq.connect(str(db_file))
+    c.execute("INSERT INTO t (id) VALUES (2)")
+    c.commit()
+    c.close()
+    payload_v2 = db_file.read_bytes()
+    db_file.write_bytes(payload_v1)
+
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_storeabc123_secret")
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(blob_sync, "_LAST_ETAG", '"etag1"')
+
+    state = {"etag": '"etag2"', "payload": payload_v2, "gets": 0, "mode": "ok"}
+
+    class _FakeResp:
+        def __init__(self, content: bytes, etag: str):
+            self._content = content
+            self.headers = {"ETag": etag}
+
+        def read(self):
+            return self._content
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=8.0):
+        state["gets"] += 1
+        if state["mode"] == "404":
+            raise _urlerr.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        if state["mode"] == "500":
+            raise _urlerr.HTTPError(req.full_url, 500, "Server Error", {}, None)
+        return _FakeResp(state["payload"], state["etag"])
+
+    monkeypatch.setattr(blob_sync.urlrequest, "urlopen", _fake_urlopen)
+
+    tok = blob_sync.begin_request_sync_scope()
+    try:
+        # En un nuevo request HTTP debe consultar de inmediato sin cooldown de 1s
+        assert blob_sync.pull_db_from_blob(db_file) is True
+        # Dentro del mismo request HTTP no debe repetir GET
+        assert blob_sync.pull_db_from_blob(db_file) is False
+        assert state["gets"] == 1
+        assert blob_sync.last_pull_confirmed_missing() is False
+    finally:
+        blob_sync.end_request_sync_scope(tok)
+
+    # Un 500 NO debe marcar Blob como inexistente (404)
+    state["mode"] = "500"
+    tok = blob_sync.begin_request_sync_scope()
+    try:
+        assert blob_sync.pull_db_from_blob(db_file) is False
+        assert blob_sync.last_pull_confirmed_missing() is False
+    finally:
+        blob_sync.end_request_sync_scope(tok)
+
+    # Un 404 sí confirma que Blob no existe aún
+    state["mode"] = "404"
+    tok = blob_sync.begin_request_sync_scope()
+    try:
+        assert blob_sync.pull_db_from_blob(db_file) is False
+        assert blob_sync.last_pull_confirmed_missing() is True
+    finally:
+        blob_sync.end_request_sync_scope(tok)

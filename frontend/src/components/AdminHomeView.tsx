@@ -230,7 +230,7 @@ export function AdminHomeView({
                   </div>
                   <div className="home-priority-right">
                     <span className="mono-subtle">
-                      <strong>{m.stock_actual}</strong> / {m.rop} {m.unidad_medida}
+                      <strong>{m.stock_actual}</strong>
                     </span>
                     <span className={`status-badge ${statusBadgeClass(m.status)}`}>
                       {m.status_label}
@@ -278,10 +278,10 @@ export function AdminHomeView({
                 onClick={isAdmin ? onOpenGraph : onOpenOrders}
               >
                 <div>
-                  <strong>{isAdmin ? "Grafo & Simulador" : "Órdenes y Escenarios"}</strong>
+                  <strong>{isAdmin ? "Grafo & Correlaciones" : "Órdenes y Escenarios"}</strong>
                   <span>
                     {isAdmin
-                      ? "Topología de riesgo XAI y simulación What-If"
+                      ? "Correlación entre materiales, dependencias de montaje y simulación"
                       : "Consulta escenarios y pedidos sugeridos"}
                   </span>
                 </div>

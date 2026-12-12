@@ -72,6 +72,11 @@ def _verify_signed_token(token: str) -> str | None:
 
 
 def ensure_sessions_table(conn: sqlite3.Connection) -> None:
+    if getattr(conn, "is_postgres", False):
+        from app.db_pg import is_schema_initialized
+
+        if is_schema_initialized():
+            return
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS sessions (

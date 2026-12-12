@@ -120,6 +120,7 @@ class MaterialSummary(BaseModel):
     static_erp_note: str = ""
     explanation: ExplanationBlock = Field(default_factory=ExplanationBlock)
     image_data: str = ""
+    created_at: str = ""
     history: list[float]
     forecast: list[float]
 
@@ -503,17 +504,35 @@ class FontumiCallRecord(BaseModel):
     summary: str = ""
 
 
+class MaterialCorrelationCreateRequest(BaseModel):
+    source_sku: str
+    target_sku: str
+    relation_type: Literal[
+        "MONTAJE_CONJUNTO",
+        "COMPLEMENTO_MANTENIMIENTO",
+        "EQUIPO_COMPARTIDO",
+        "SUSTITUTO_TECNICO",
+    ] = "MONTAJE_CONJUNTO"
+    required_qty: float = Field(default=1.0, gt=0.0, le=500.0)
+    note: str = ""
+
+
 class GraphWhatIfRequest(BaseModel):
     delay_days: int = Field(default=0, ge=0, le=60)
+    mount_qty: int = Field(default=1, ge=1, le=50)
+    focus_sku: str = ""
+    warehouse: str = "ALL"
+    relation_type: str = "ALL"
+    # Campos opcionales heredados para compatibilidad
     budget_cap: float | None = Field(default=None, ge=0.0)
     corrosivity_index: float | None = Field(default=None, ge=0.15, le=0.45)
     service_level_target: float = Field(default=0.95, ge=0.85, le=0.999)
-    warehouse: str = "ALL"
     process_filter: str = "ALL"
 
 
 class GraphFailureRequest(BaseModel):
     node_id: str
+    mount_qty: int = Field(default=1, ge=1, le=50)
     delay_days: int = Field(default=0, ge=0, le=60)
     corrosivity_index: float | None = Field(default=None, ge=0.15, le=0.45)
 

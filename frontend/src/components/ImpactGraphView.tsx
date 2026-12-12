@@ -7,10 +7,9 @@ import {
   simulateGraphFailure,
 } from "../api";
 import type {
+  GraphEdge,
   GraphFailureResponse,
   GraphNode,
-  GraphTopSku,
-  GraphWhatIfItem,
   GraphWhatIfResponse,
   MaterialSummary,
   OperationalGraphResponse,
@@ -31,23 +30,14 @@ interface ImpactGraphViewProps {
 
 type GraphSubTab = "map" | "whatif" | "mdm";
 
-const LAYER_ORDER: Array<{ key: GraphNode["layer"]; label: string; x: number }> = [
-  { key: "ABASTECIMIENTO", label: "Bodegas", x: 115 },
-  { key: "CATEGORIA", label: "Categorías", x: 350 },
-  { key: "SKU", label: "Repuestos (IRC)", x: 605 },
-  { key: "MAQUINA", label: "Máquinas SAP PM", x: 865 },
-  { key: "PROCESO", label: "Procesos", x: 1105 },
-];
-
 const DISMISSED_MDM_KEY = "kronos_mdm_dismissed_pairs";
 
-function fmtCop(val: number): string {
-  const abs = Math.abs(val);
-  const sign = val < 0 ? "-" : "";
-  if (abs >= 1_000_000_000) return `${sign}$${(abs / 1_000_000_000).toFixed(2)}B COP`;
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M COP`;
-  return `${sign}$${Math.round(abs).toLocaleString("es-CO")} COP`;
-}
+const RELATION_OPTIONS = [
+  { id: "MONTAJE_CONJUNTO", label: "Requiere para montaje" },
+  { id: "COMPLEMENTO_MANTENIMIENTO", label: "Complemento mantenimiento" },
+  { id: "EQUIPO_COMPARTIDO", label: "Mismo equipo / sistema" },
+  { id: "SUSTITUTO_TECNICO", label: "Sustituto técnico" },
+];
 
 function loadDismissedPairs(): string[] {
   try {
@@ -60,6 +50,55 @@ function loadDismissedPairs(): string[] {
   }
 }
 
+function buildEdgeGeometry(
+  e: {
+    source: string;
+    target: string;
+    sourceX: number;
+    sourceY: number;
+    targetX: number;
+    targetY: number;
+  },
+  srcR: number,
+  dstR: number,
+  hasReverse: boolean,
+  sameColRank: number
+): { dPath: string; midX: number; midY: number } {
+  const dx = e.targetX - e.sourceX;
+  const dy = e.targetY - e.sourceY;
+
+  if (Math.abs(dx) < 12) {
+    // Aristas en la misma columna: arco lateral separado para evitar superposición vertical
+    const dir =
+      e.sourceX < 350 ? -1 : e.sourceX > 850 ? 1 : dy >= 0 ? 1 : -1;
+    const bow = Math.min(210, 68 + Math.abs(dy) * 0.34 + sameColRank * 18);
+    const sx = e.sourceX + dir * (srcR + 2);
+    const tx = e.targetX + dir * (dstR + 5);
+    const dPath = `M ${sx} ${e.sourceY} C ${sx + dir * bow} ${e.sourceY}, ${tx + dir * bow} ${e.targetY}, ${tx} ${e.targetY}`;
+    const midX = sx + dir * bow * 0.76;
+    const midY = (e.sourceY + e.targetY) / 2;
+    return { dPath, midX, midY };
+  }
+
+  const dist = Math.hypot(dx, dy) || 1;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const sx = e.sourceX + ux * (srcR + 2);
+  const sy = e.sourceY + uy * (srcR + 2);
+  const tx = e.targetX - ux * (dstR + 6);
+  const ty = e.targetY - uy * (dstR + 6);
+  const spanX = tx - sx;
+  const curveOffset = hasReverse ? (e.source < e.target ? -28 : 28) : 0;
+  const c1x = sx + spanX * 0.42;
+  const c1y = sy + curveOffset;
+  const c2x = tx - spanX * 0.42;
+  const c2y = ty + curveOffset;
+  const dPath = `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tx} ${ty}`;
+  const midX = (sx + tx) / 2;
+  const midY = (sy + ty) / 2 + curveOffset * 0.5 - 5;
+  return { dPath, midX, midY };
+}
+
 export function ImpactGraphView({
   warehouses,
   warehouse,
@@ -68,27 +107,24 @@ export function ImpactGraphView({
   highlightSkus = [],
   onClearHighlightSkus,
   onNotify,
-  onOpenFontumiForSku,
   onMaterialsMerged,
   onScenarioSaved,
 }: ImpactGraphViewProps) {
   const [subTab, setSubTab] = useState<GraphSubTab>("map");
 
-  // Sub-tab 1 filters
+  // Filtros de Mapa de Correlaciones
   const [whFilter, setWhFilter] = useState<string>(warehouse || "ALL");
-  const [procFilter, setProcFilter] = useState<string>("ALL");
-  const [maxSkus, setMaxSkus] = useState<number>(18);
-  const [onlyCriticalIrc, setOnlyCriticalIrc] = useState<boolean>(false);
+  const [focusSku, setFocusSku] = useState<string>(highlightSkus[0] || "");
+  const [relationFilter, setRelationFilter] = useState<string>("ALL");
+  const [maxSkus, setMaxSkus] = useState<number>(22);
+  const [onlyCritical, setOnlyCritical] = useState<boolean>(false);
 
-  // Sub-tab 2 What-If parameters
+  // Parámetros del Simulador de Montaje (sin precios)
+  const [mountQty, setMountQty] = useState<number>(1);
   const [delayDays, setDelayDays] = useState<number>(0);
-  const [budgetUnlimited, setBudgetUnlimited] = useState<boolean>(false);
-  const [budgetMillions, setBudgetMillions] = useState<number>(800);
-  const [corrosivity, setCorrosivity] = useState<number>(0.30);
-  const [serviceTarget, setServiceTarget] = useState<number>(0.95);
-  const [knapsackFilter, setKnapsackFilter] = useState<"buy" | "sto" | "postpone">("buy");
+  const [simListFilter, setSimListFilter] = useState<"blocked" | "ready" | "delayed">("blocked");
 
-  // Data state
+  // Datos
   const [graphData, setGraphData] = useState<OperationalGraphResponse | null>(null);
   const [whatIfData, setWhatIfData] = useState<GraphWhatIfResponse | null>(null);
   const [failureData, setFailureData] = useState<GraphFailureResponse | null>(null);
@@ -110,26 +146,29 @@ export function ImpactGraphView({
   });
 
   useEffect(() => {
+    if (highlightSkus.length > 0) {
+      setFocusSku(highlightSkus[0]);
+    }
+  }, [highlightSkus]);
+
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    const budgetCap = budgetUnlimited ? null : budgetMillions * 1_000_000;
     Promise.all([
       fetchOperationalGraph({
         warehouse: whFilter,
-        process_filter: procFilter,
-        only_critical: onlyCriticalIrc,
+        focus_sku: focusSku,
+        relation_type: relationFilter,
+        only_critical: onlyCritical,
         delay_days: subTab === "whatif" ? delayDays : 0,
-        corrosivity_index: subTab === "whatif" ? corrosivity : undefined,
-        service_level_target: subTab === "whatif" ? serviceTarget : 0.95,
         max_skus: maxSkus,
       }),
       runGraphWhatIf({
         delay_days: delayDays,
-        budget_cap: budgetCap,
-        corrosivity_index: corrosivity,
-        service_level_target: serviceTarget,
+        mount_qty: mountQty,
+        focus_sku: focusSku,
         warehouse: whFilter,
-        process_filter: procFilter,
+        relation_type: relationFilter,
       }),
     ])
       .then(([gRes, wRes]) => {
@@ -137,22 +176,23 @@ export function ImpactGraphView({
         setGraphData(gRes);
         setWhatIfData(wRes);
         setSelectedNodeId((prev) => {
+          if (focusSku && gRes.nodes.some((n) => n.material_id === focusSku)) {
+            return `SKU_${focusSku}`;
+          }
           if (highlightSkus.length > 0) {
-            const hlNode = gRes.nodes.find(
-              (n) => n.layer === "SKU" && highlightSkus.includes(n.label)
-            );
+            const hlNode = gRes.nodes.find((n) => highlightSkus.includes(n.material_id));
             if (hlNode) return hlNode.id;
           }
           if (prev && gRes.nodes.some((n) => n.id === prev)) return prev;
-          const firstCrit =
-            gRes.nodes.find((n) => n.layer === "SKU" && n.irc_score >= 65) ||
-            gRes.nodes.find((n) => n.layer === "SKU") ||
-            gRes.nodes.find((n) => n.layer === "MAQUINA");
-          return firstCrit?.id || "";
+          const anchor =
+            gRes.nodes.find((n) => n.outgoing_count > 0 && n.missing_deps_count > 0) ||
+            gRes.nodes.find((n) => n.outgoing_count > 0) ||
+            gRes.nodes[0];
+          return anchor?.id || "";
         });
       })
       .catch(() => {
-        if (!cancelled) onNotify("No se pudo cargar el grafo operativo.");
+        if (!cancelled) onNotify("No se pudo cargar el grafo de correlaciones.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -162,15 +202,13 @@ export function ImpactGraphView({
     };
   }, [
     whFilter,
-    procFilter,
-    onlyCriticalIrc,
+    focusSku,
+    relationFilter,
+    onlyCritical,
     maxSkus,
     subTab,
     delayDays,
-    budgetUnlimited,
-    budgetMillions,
-    corrosivity,
-    serviceTarget,
+    mountQty,
     reloadNonce,
     highlightSkus,
     onNotify,
@@ -179,87 +217,146 @@ export function ImpactGraphView({
   const highlightSet = useMemo(() => new Set(highlightSkus), [highlightSkus]);
 
   const layout = useMemo(() => {
-    if (!graphData) {
+    if (!graphData || graphData.nodes.length === 0) {
       return {
-        svgHeight: 620,
+        svgHeight: 540,
+        columns: [] as Array<{ x: number; label: string }>,
         nodes: [] as Array<GraphNode & { x: number; y: number }>,
-        edges: [] as Array<{
-          id: string;
-          sourceX: number;
-          sourceY: number;
-          targetX: number;
-          targetY: number;
-          active: boolean;
-        }>,
+        edges: [] as Array<
+          GraphEdge & {
+            sourceX: number;
+            sourceY: number;
+            targetX: number;
+            targetY: number;
+            activeFailure: boolean;
+          }
+        >,
       };
     }
 
     const activeEdgeSet = new Set(failureData?.highlighted_edges || []);
-    const byLayer: Record<string, GraphNode[]> = {};
-    for (const n of graphData.nodes) {
-      if (highlightSet.size > 0 && n.layer === "SKU" && !highlightSet.has(n.label)) {
-        continue;
+    const visibleNodes =
+      highlightSet.size > 0 && !focusSku
+        ? graphData.nodes.filter((n) => highlightSet.has(n.material_id))
+        : graphData.nodes;
+
+    const visibleIds = new Set(visibleNodes.map((n) => n.id));
+    const visibleEdges = graphData.edges.filter(
+      (e) => visibleIds.has(e.source) && visibleIds.has(e.target)
+    );
+
+    const colBuckets: Record<number, GraphNode[]> = { 0: [], 1: [], 2: [] };
+    let columns: Array<{ x: number; label: string }>;
+
+    if (focusSku) {
+      const centerId = `SKU_${focusSku}`;
+      const incomingIds = new Set(
+        visibleEdges.filter((e) => e.target === centerId).map((e) => e.source)
+      );
+      const outgoingIds = new Set(
+        visibleEdges.filter((e) => e.source === centerId).map((e) => e.target)
+      );
+
+      for (const n of visibleNodes) {
+        if (n.id === centerId) {
+          colBuckets[1].push(n);
+        } else if (incomingIds.has(n.id) && !outgoingIds.has(n.id)) {
+          colBuckets[0].push(n);
+        } else {
+          colBuckets[2].push(n);
+        }
       }
-      (byLayer[n.layer] ||= []).push(n);
+      columns = [
+        { x: 210, label: "Dependen de este material" },
+        { x: 600, label: "Material seleccionado" },
+        { x: 990, label: "Materiales requeridos / correlacionados" },
+      ];
+    } else {
+      for (const n of visibleNodes) {
+        if (n.outgoing_count > 0 && n.incoming_count === 0) {
+          colBuckets[0].push(n);
+        } else if (n.outgoing_count > 0 && n.incoming_count > 0) {
+          colBuckets[1].push(n);
+        } else {
+          colBuckets[2].push(n);
+        }
+      }
+      if (colBuckets[1].length === 0) {
+        columns = [
+          { x: 290, label: "Material principal / montaje" },
+          { x: 910, label: "Materiales dependientes / repuestos" },
+        ];
+      } else {
+        columns = [
+          { x: 220, label: "Material principal / montaje" },
+          { x: 610, label: "Nodos puente (ambas vías)" },
+          { x: 990, label: "Materiales dependientes" },
+        ];
+      }
     }
 
-    const maxLayerCount = LAYER_ORDER.reduce(
-      (maxC, l) => Math.max(maxC, (byLayer[l.key] || []).length),
+    const activeCols = columns.length === 2 ? [0, 2] : [0, 1, 2];
+    const maxCount = activeCols.reduce(
+      (acc, k) => Math.max(acc, colBuckets[k]?.length || 0),
       1
     );
-    const svgHeight = Math.max(620, maxLayerCount * 44 + 100);
+    const svgHeight = Math.max(540, maxCount * 62 + 110);
     const posMap = new Map<string, { x: number; y: number }>();
     const positioned: Array<GraphNode & { x: number; y: number }> = [];
 
-    for (const layerDef of LAYER_ORDER) {
-      const list = byLayer[layerDef.key] || [];
-      const count = list.length;
-      const topPad = 68;
-      const usableH = svgHeight - topPad - 44;
-      const step = count > 1 ? usableH / (count - 1) : 0;
+    activeCols.forEach((bucketIdx, colOrderIdx) => {
+      const list = colBuckets[bucketIdx] || [];
+      const x = columns[colOrderIdx].x;
+      const topPad = 78;
+      const usableH = svgHeight - topPad - 52;
+      const step = list.length > 1 ? usableH / (list.length - 1) : 0;
       list.forEach((n, idx) => {
-        const y = count === 1 ? svgHeight / 2 : topPad + idx * step;
-        positioned.push({ ...n, x: layerDef.x, y });
-        posMap.set(n.id, { x: layerDef.x, y });
+        const y = list.length === 1 ? svgHeight / 2 : topPad + idx * step;
+        positioned.push({ ...n, x, y });
+        posMap.set(n.id, { x, y });
       });
-    }
+    });
 
-    const edgesOut: Array<{
-      id: string;
-      sourceX: number;
-      sourceY: number;
-      targetX: number;
-      targetY: number;
-      active: boolean;
-    }> = [];
-    for (const e of graphData.edges) {
-      const pSrc = posMap.get(e.source);
-      const pDst = posMap.get(e.target);
-      if (!pSrc || !pDst) continue;
-      edgesOut.push({
-        id: e.id,
-        sourceX: pSrc.x,
-        sourceY: pSrc.y,
-        targetX: pDst.x,
-        targetY: pDst.y,
-        active: activeEdgeSet.has(e.id),
-      });
-    }
+    const edgesOut = visibleEdges
+      .map((e) => {
+        const pSrc = posMap.get(e.source);
+        const pDst = posMap.get(e.target);
+        if (!pSrc || !pDst) return null;
+        return {
+          ...e,
+          sourceX: pSrc.x,
+          sourceY: pSrc.y,
+          targetX: pDst.x,
+          targetY: pDst.y,
+          activeFailure: activeEdgeSet.has(e.id),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
 
-    return { svgHeight, nodes: positioned, edges: edgesOut };
-  }, [graphData, failureData, highlightSet]);
+    return { svgHeight, columns, nodes: positioned, edges: edgesOut };
+  }, [graphData, failureData, highlightSet, focusSku]);
 
   const selectedNode = useMemo(
     () => graphData?.nodes.find((n) => n.id === selectedNodeId) || null,
     [graphData, selectedNodeId]
   );
 
-  const selectedTopSku: GraphTopSku | null = useMemo(() => {
-    if (!selectedNode || selectedNode.layer !== "SKU" || !graphData) return null;
-    return (
-      graphData.top_skus.find((s) => s.material_id === selectedNode.label) || null
-    );
-  }, [selectedNode, graphData]);
+  const edgePairSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const e of layout.edges) {
+      s.add(`${e.source}->${e.target}`);
+    }
+    return s;
+  }, [layout.edges]);
+
+  const orderedEdges = useMemo(() => {
+    return [...layout.edges].sort((a, b) => Number(a.activeFailure) - Number(b.activeFailure));
+  }, [layout.edges]);
+
+  const visibleFailureEdgeCount = useMemo(
+    () => layout.edges.filter((e) => e.activeFailure).length,
+    [layout.edges]
+  );
 
   const materialMap = useMemo(() => {
     const map = new Map<string, MaterialSummary>();
@@ -273,15 +370,14 @@ export function ImpactGraphView({
     try {
       const res = await simulateGraphFailure({
         node_id: selectedNode.id,
-        delay_days: delayDays,
-        corrosivity_index: corrosivity,
+        mount_qty: mountQty,
       });
       setFailureData(res);
       onNotify(
-        `Falla simulada en ${res.origin_label}: ${res.processes_stopped_count} procesos impactados (${fmtCop(res.loss_per_hour_cop)}/h).`
+        `Simulación en ${selectedNode.material_id}: ${res.blocked_materials_count} materiales bloqueados · ${res.missing_dependencies_count} faltantes.`
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "No se pudo simular la falla.");
+      onNotify(err instanceof Error ? err.message : "No se pudo simular el impacto.");
     } finally {
       setSimBusy(false);
     }
@@ -295,23 +391,18 @@ export function ImpactGraphView({
         scenario_type: "WHAT_IF",
         params: {
           delay_days: delayDays,
-          budget_cap_cop: budgetUnlimited ? null : budgetMillions * 1_000_000,
-          corrosivity_index: corrosivity,
-          service_level_target: serviceTarget,
+          mount_qty: mountQty,
+          focus_sku: focusSku || "ALL",
           warehouse: whFilter,
-          process_filter: procFilter,
         },
         result_summary: {
           sim_critical_skus: whatIfData.deltas.sim_critical_skus,
-          budget_used_cop: whatIfData.deltas.budget_used_cop,
-          sim_risk_cop: whatIfData.deltas.sim_risk_cop,
-          residual_uncovered_risk_cop: whatIfData.deltas.residual_uncovered_risk_cop,
-          prioritize_buy_count: whatIfData.prioritize_buy.length,
-          sto_local_count: whatIfData.resolve_via_sto_or_local.length,
-          postpone_count: whatIfData.postpone_items.length,
+          ready_kits_count: whatIfData.deltas.ready_kits_count,
+          blocked_kits_count: whatIfData.deltas.blocked_kits_count,
+          missing_units_total: whatIfData.deltas.missing_units_total,
         },
         responsible_user: userDisplayName,
-        human_decision: `Escenario Knapsack guardado (${whatIfData.prioritize_buy.length} compras prioritarias, ${whatIfData.resolve_via_sto_or_local.length} vía STO/Mamonal)`,
+        human_decision: `Simulación montaje ×${mountQty} (${whatIfData.deltas.ready_kits_count} listos, ${whatIfData.deltas.blocked_kits_count} bloqueados)`,
       });
       onNotify(`Escenario #${res.sim_id} guardado en Órdenes y Escenarios.`);
       onScenarioSaved?.();
@@ -322,58 +413,51 @@ export function ImpactGraphView({
     }
   };
 
-  const handleExportPurchasePlan = () => {
+  const handleExportAssemblyList = () => {
     if (!whatIfData) return;
-    const rowsData: Array<{ bucket: string; item: GraphWhatIfItem }> = [
-      ...whatIfData.prioritize_buy.map((item) => ({ bucket: "PRIORIZAR_COMPRA_YA", item })),
-      ...whatIfData.resolve_via_sto_or_local.map((item) => ({ bucket: "STO_O_MAMONAL", item })),
-      ...whatIfData.postpone_items.map((item) => ({ bucket: "POSTERGAR", item })),
-    ];
-    const headers = [
-      "Decision_Knapsack",
-      "SKU",
-      "Material",
-      "Bodega",
-      "IRC_Simulado",
-      "Cantidad_Sugerida",
-      "Costo_Neto_COP",
-      "Riesgo_Evitado_COP",
-      "Ratio_Eficiencia",
-      "Canal_Sugerido",
-    ];
+    const rows: string[] = [];
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const csvRows = rowsData.map(({ bucket, item }) =>
-      [
-        bucket,
-        item.material_id,
-        item.nombre,
-        item.bodega,
-        item.irc_sim,
-        item.sim_order_qty,
-        item.net_cost_cop,
-        item.avoided_risk_cop,
-        item.ratio_eficiencia,
-        item.local_supplier_name || item.sto_sugerido || item.channel,
-      ]
-        .map(esc)
-        .join(",")
-    );
-    const csv = "\uFEFF" + [headers.join(","), ...csvRows].join("\n");
+    const headers = [
+      "Kit_Material_Principal",
+      "Nombre_Principal",
+      "Cantidad_Montaje",
+      "Material_Dependiente_SKU",
+      "Material_Dependiente_Nombre",
+      "Relacion",
+      "Requerido_Uds",
+      "Stock_Disponible",
+      "Faltante_Uds",
+      "Estado_Kit",
+    ];
+    for (const kit of [...whatIfData.blocked_kits, ...whatIfData.ready_kits]) {
+      for (const dep of kit.dependencies) {
+        rows.push(
+          [
+            kit.parent_sku,
+            kit.parent_name,
+            kit.mount_qty,
+            dep.material_id,
+            dep.nombre,
+            dep.relation_label,
+            dep.required_qty,
+            dep.available_stock,
+            dep.missing_qty,
+            kit.kit_ready ? "LISTO" : "BLOQUEADO",
+          ]
+            .map(esc)
+            .join(",")
+        );
+      }
+    }
+    const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `kronos_plan_compra_whatif_${delayDays}d.csv`;
+    a.download = `kronos_correlacion_montaje_x${mountQty}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
-
-  const activeKnapsackRows: GraphWhatIfItem[] = useMemo(() => {
-    if (!whatIfData) return [];
-    if (knapsackFilter === "buy") return whatIfData.prioritize_buy;
-    if (knapsackFilter === "sto") return whatIfData.resolve_via_sto_or_local;
-    return whatIfData.postpone_items;
-  }, [whatIfData, knapsackFilter]);
 
   const visibleDuplicates = useMemo(() => {
     if (!graphData) return [];
@@ -410,30 +494,21 @@ export function ImpactGraphView({
     }
   };
 
-  const xaiBars = useMemo(() => {
-    const bd =
-      selectedTopSku?.xai_breakdown ||
-      (selectedNode?.layer === "SKU"
-        ? ((selectedNode.details as { metrics?: { xai_breakdown?: GraphTopSku["xai_breakdown"] } })
-            .metrics?.xai_breakdown ?? null)
-        : null);
-    if (!bd) return [];
-    return [
-      { label: "Prob. Quiebre (30%)", value: bd.prob_quiebre_pct, tone: "is-critical" },
-      { label: "Lead Time P85 (20%)", value: bd.lead_time_p85_pct, tone: "is-warning" },
-      { label: "Lucro Cesante (25%)", value: bd.lucro_cesante_grafo_pct, tone: "is-critical" },
-      { label: "Asimetría RAO (15%)", value: bd.asimetria_pieza_barata_pct, tone: "is-info" },
-      { label: "Envejec. C5-M (10%)", value: bd.envejecimiento_c5m_pct, tone: "is-ok" },
-    ];
-  }, [selectedTopSku, selectedNode]);
+  const simKitsList = useMemo(() => {
+    if (!whatIfData) return [];
+    if (simListFilter === "blocked") return whatIfData.blocked_kits;
+    if (simListFilter === "ready") return whatIfData.ready_kits;
+    return [];
+  }, [whatIfData, simListFilter]);
 
   return (
     <main className="view-container">
       <div className="page-head">
         <div>
-          <h1>Grafo &amp; Simulador</h1>
+          <h1>Grafo de Correlación de Materiales</h1>
           <p className="page-sub">
-            Topología operativa XAI, optimización presupuestal Knapsack What-If y depuración maestra NLP.
+            Visualiza qué repuestos dependen entre sí para montaje y mantenimiento (ej. tubería → tornillos y juntas),
+            simula faltantes por kit y depura duplicados.
           </p>
         </div>
 
@@ -445,7 +520,7 @@ export function ImpactGraphView({
             className={`graph-subtab-btn ${subTab === "map" ? "is-active" : ""}`}
             onClick={() => setSubTab("map")}
           >
-            Mapa Operativo
+            Mapa de Correlaciones
           </button>
           <button
             type="button"
@@ -454,7 +529,7 @@ export function ImpactGraphView({
             className={`graph-subtab-btn ${subTab === "whatif" ? "is-active" : ""}`}
             onClick={() => setSubTab("whatif")}
           >
-            Simulador What-If
+            Simulador de Montaje
           </button>
           <button
             type="button"
@@ -468,30 +543,51 @@ export function ImpactGraphView({
         </div>
       </div>
 
-      {/* ==================== MAPA DE PROPAGACIÓN & XAI ==================== */}
+      {/* ==================== MAPA DE CORRELACIONES ==================== */}
       {subTab === "map" && (
         <>
           <section className="panel graph-filter-bar">
-            <div className="graph-summary-strip" aria-label="Resumen de riesgo del grafo">
-              <span className="graph-stat-chip is-danger">
-                IRC ≥ 65: <strong>{graphData?.summary.critical_irc_skus ?? 0}</strong> / {graphData?.summary.evaluated_skus ?? 0}
-              </span>
+            <div className="graph-summary-strip" aria-label="Resumen operativo del grafo">
               <span className="graph-stat-chip is-info">
-                Capital congelado: <strong>{fmtCop(graphData?.summary.frozen_capital_cop ?? 0)}</strong>
+                Correlaciones: <strong>{graphData?.summary.total_correlations ?? 0}</strong>
+              </span>
+              <span className="graph-stat-chip is-danger">
+                Kits con faltantes: <strong>{graphData?.summary.incomplete_kits_count ?? 0}</strong>
+              </span>
+              <span className="graph-stat-chip">
+                Materiales críticos: <strong>{graphData?.summary.critical_materials ?? 0}</strong> /{" "}
+                {graphData?.summary.total_materials ?? 0}
               </span>
             </div>
 
             <div className="graph-filters-row">
               <select
                 className="toolbar-select"
-                aria-label="Filtrar por proceso"
-                value={procFilter}
-                onChange={(e) => setProcFilter(e.target.value)}
+                aria-label="Centrar en material"
+                value={focusSku}
+                onChange={(e) => {
+                  setFocusSku(e.target.value);
+                  setFailureData(null);
+                }}
               >
-                <option value="ALL">Todos los procesos</option>
-                {(graphData?.processes || []).map((p) => (
-                  <option key={p.process_id} value={p.process_id}>
-                    {p.name}
+                <option value="">Vista general de correlaciones</option>
+                {(graphData?.material_options || []).map((m) => (
+                  <option key={m.material_id} value={m.material_id}>
+                    Centrar: {m.material_id} · {m.nombre}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="toolbar-select"
+                aria-label="Filtrar por tipo de relación"
+                value={relationFilter}
+                onChange={(e) => setRelationFilter(e.target.value)}
+              >
+                <option value="ALL">Todas las relaciones</option>
+                {RELATION_OPTIONS.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
                   </option>
                 ))}
               </select>
@@ -510,31 +606,52 @@ export function ImpactGraphView({
                 ))}
               </select>
 
-              <select
-                className="toolbar-select"
-                aria-label="Cantidad de Top SKUs"
-                value={maxSkus}
-                onChange={(e) => setMaxSkus(Number(e.target.value))}
-              >
-                <option value={12}>Top 12 SKUs</option>
-                <option value={18}>Top 18 SKUs</option>
-                <option value={28}>Top 28 SKUs</option>
-                <option value={40}>Top 40 SKUs</option>
-              </select>
+              {!focusSku && (
+                <select
+                  className="toolbar-select"
+                  aria-label="Cantidad de materiales visibles"
+                  value={maxSkus}
+                  onChange={(e) => setMaxSkus(Number(e.target.value))}
+                >
+                  <option value={14}>14 materiales</option>
+                  <option value={22}>22 materiales</option>
+                  <option value={34}>34 materiales</option>
+                </select>
+              )}
 
               <label className="tg-check-row" style={{ margin: 0 }}>
                 <input
                   type="checkbox"
-                  checked={onlyCriticalIrc}
-                  onChange={(e) => setOnlyCriticalIrc(e.target.checked)}
+                  checked={onlyCritical}
+                  onChange={(e) => setOnlyCritical(e.target.checked)}
                 />
-                <span>Solo IRC ≥ 65</span>
+                <span>Solo críticos / preventivos</span>
               </label>
+
+              {focusSku && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => {
+                    setFocusSku("");
+                    setFailureData(null);
+                  }}
+                >
+                  Ver mapa completo
+                </button>
+              )}
 
               {highlightSkus.length > 0 && (
                 <span className="filter-chip-active">
                   Filtro lote: {highlightSkus.length} SKUs
-                  <button type="button" onClick={onClearHighlightSkus} aria-label="Quitar filtro de lote">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusSku("");
+                      onClearHighlightSkus?.();
+                    }}
+                    aria-label="Quitar filtro de lote"
+                  >
                     ×
                   </button>
                 </span>
@@ -572,7 +689,15 @@ export function ImpactGraphView({
           </section>
 
           <div className="graph-split-70-30">
-            <section className="panel graph-canvas-panel" aria-label="Grafo multicapa">
+            <section className="panel graph-canvas-panel" aria-label="Grafo de correlación entre materiales">
+              <div className="graph-legend">
+                <span><i className="dot" style={{ background: "#22C55E" }} /> Óptimo</span>
+                <span><i className="dot" style={{ background: "#F59E0B" }} /> Preventivo</span>
+                <span><i className="dot" style={{ background: "#EF4444" }} /> Crítico / Faltante</span>
+                <span><i className="dot" style={{ background: "#3B82F6" }} /> Sobrestock</span>
+                <span style={{ marginLeft: "auto" }}>Clic para inspeccionar · Doble clic para centrar</span>
+              </div>
+
               <div
                 className="graph-svg-viewport"
                 onMouseDown={(e) => {
@@ -591,187 +716,236 @@ export function ImpactGraphView({
               >
                 {loading && !graphData ? (
                   <p className="panel-meta" style={{ padding: 24 }}>
-                    Calculando topología de impacto...
+                    Calculando correlaciones entre materiales...
+                  </p>
+                ) : layout.nodes.length === 0 ? (
+                  <p className="panel-meta" style={{ padding: 24 }}>
+                    No hay materiales o correlaciones para este filtro. Prueba cambiar la bodega o agregar una correlación desde el inspector.
                   </p>
                 ) : (
-                  <svg viewBox={`0 0 1220 ${layout.svgHeight}`} className="graph-svg" role="img" aria-label="Mapa de propagación multicapa">
+                  <svg
+                    viewBox={`0 0 1200 ${layout.svgHeight}`}
+                    className="graph-svg"
+                    role="img"
+                    aria-label="Mapa de correlaciones entre materiales"
+                  >
+                    <defs>
+                      <marker
+                        id="corr-arrow"
+                        viewBox="0 0 10 10"
+                        refX="8"
+                        refY="5"
+                        markerWidth="6"
+                        markerHeight="6"
+                        orient="auto-start-reverse"
+                      >
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--border-strong)" />
+                      </marker>
+                      <marker
+                        id="corr-arrow-alert"
+                        viewBox="0 0 10 10"
+                        refX="8"
+                        refY="5"
+                        markerWidth="6"
+                        markerHeight="6"
+                        orient="auto-start-reverse"
+                      >
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#EF4444" />
+                      </marker>
+                    </defs>
+
                     <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-                      {LAYER_ORDER.map((l) => (
+                      {layout.columns.map((col) => (
                         <text
-                          key={l.key}
-                          x={l.x}
-                          y={26}
+                          key={col.label}
+                          x={col.x}
+                          y={28}
                           textAnchor="middle"
                           className="graph-layer-title"
                         >
-                          {l.label}
+                          {col.label}
                         </text>
                       ))}
 
-                      {layout.edges.map((e) => (
-                        <line
-                          key={e.id}
-                          x1={e.sourceX}
-                          y1={e.sourceY}
-                          x2={e.targetX}
-                          y2={e.targetY}
-                          className={`graph-edge ${e.active ? "is-failure-edge" : ""}`}
-                        />
-                      ))}
-
-                      {layout.nodes.map((n) => {
-                        const isSelected = n.id === selectedNodeId;
-                        const failColor = failureData?.node_colors?.[n.id];
-                        const fillColor = failColor || n.status_color;
-                        const radius =
-                          n.layer === "PROCESO"
-                            ? 20
-                            : n.layer === "MAQUINA"
-                            ? 16
-                            : n.layer === "CATEGORIA"
-                            ? 14
-                            : 12;
+                      {(() => {
+                        const hasActiveSim = Boolean(failureData);
+                        const activeNodeSet = new Set(Object.keys(failureData?.node_colors || {}));
+                        const nodeRadiusMap = new Map<string, number>();
+                        for (const node of layout.nodes) {
+                          const isCenterFocus = Boolean(focusSku && node.material_id === focusSku);
+                          const isSelected = node.id === selectedNodeId;
+                          nodeRadiusMap.set(node.id, isCenterFocus ? 22 : isSelected ? 17 : 14);
+                        }
+                        let sameColCount = 0;
 
                         return (
-                          <g
-                            key={n.id}
-                            transform={`translate(${n.x}, ${n.y})`}
-                            className={`graph-node ${isSelected ? "is-selected" : ""}`}
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              setSelectedNodeId(n.id);
-                            }}
-                          >
-                            <circle
-                              r={radius}
-                              fill={fillColor}
-                              stroke={isSelected ? "var(--ink-1)" : "#ffffff"}
-                              strokeWidth={isSelected ? 3.2 : 1.8}
-                            />
-                            <text y={radius + 14} textAnchor="middle" className="graph-node-label">
-                              {n.label.length > 22 ? `${n.label.slice(0, 20)}…` : n.label}
-                            </text>
-                          </g>
+                          <>
+                            {orderedEdges.map((e) => {
+                              const srcR = nodeRadiusMap.get(e.source) ?? 14;
+                              const dstR = nodeRadiusMap.get(e.target) ?? 14;
+                              const hasReverse = edgePairSet.has(`${e.target}->${e.source}`);
+                              const isSameCol = Math.abs(e.targetX - e.sourceX) < 12;
+                              const rank = isSameCol ? sameColCount++ % 4 : 0;
+                              const { dPath, midX, midY } = buildEdgeGeometry(
+                                e,
+                                srcR,
+                                dstR,
+                                hasReverse,
+                                rank
+                              );
+                              const isSelectedEdge =
+                                selectedNode &&
+                                (e.source === selectedNode.id || e.target === selectedNode.id);
+                              const edgeClass = hasActiveSim
+                                ? e.activeFailure
+                                  ? "graph-edge is-failure-edge"
+                                  : "graph-edge is-dimmed"
+                                : e.target_has_shortage
+                                  ? "graph-edge is-shortage-edge"
+                                  : isSelectedEdge
+                                    ? "graph-edge is-selected-edge"
+                                    : "graph-edge";
+                              const useAlertMarker = hasActiveSim
+                                ? e.activeFailure
+                                : e.target_has_shortage;
+
+                              return (
+                                <g key={e.id}>
+                                  <path
+                                    d={dPath}
+                                    fill="none"
+                                    markerEnd={useAlertMarker ? "url(#corr-arrow-alert)" : "url(#corr-arrow)"}
+                                    className={edgeClass}
+                                  />
+                                  {(focusSku || isSelectedEdge || (hasActiveSim && e.activeFailure)) && (
+                                    <text
+                                      x={midX}
+                                      y={midY}
+                                      textAnchor="middle"
+                                      className="graph-edge-label"
+                                    >
+                                      {e.label}
+                                    </text>
+                                  )}
+                                </g>
+                              );
+                            })}
+
+                            {layout.nodes.map((n) => {
+                              const isSelected = n.id === selectedNodeId;
+                              const failColor = failureData?.node_colors?.[n.id];
+                              const fillColor = failColor || n.status_color;
+                              const radius = nodeRadiusMap.get(n.id) ?? 14;
+                              const isDimmed = hasActiveSim && !activeNodeSet.has(n.id);
+                              const isFailureOrigin = failureData?.origin_node_id === n.id;
+                              const shortName =
+                                n.title.length > 28 ? `${n.title.slice(0, 26)}…` : n.title;
+
+                              return (
+                                <g
+                                  key={n.id}
+                                  transform={`translate(${n.x}, ${n.y})`}
+                                  className={`graph-node ${isSelected ? "is-selected" : ""} ${
+                                    isDimmed ? "is-dimmed" : ""
+                                  }`.trim()}
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    setSelectedNodeId(n.id);
+                                    setFailureData(null);
+                                  }}
+                                  onDoubleClick={(ev) => {
+                                    ev.stopPropagation();
+                                    setFocusSku(n.material_id);
+                                    setFailureData(null);
+                                  }}
+                                >
+                                  {hasActiveSim && failColor && (
+                                    <circle
+                                      r={radius + (isFailureOrigin ? 7 : 5)}
+                                      fill="none"
+                                      stroke={failColor}
+                                      strokeWidth={isFailureOrigin ? 2.4 : 1.8}
+                                    />
+                                  )}
+                                  {!hasActiveSim && !n.kit_ready && n.outgoing_count > 0 && (
+                                    <circle
+                                      r={radius + 5}
+                                      fill="none"
+                                      stroke="#EF4444"
+                                      strokeWidth={1.6}
+                                      strokeDasharray="3 3"
+                                    />
+                                  )}
+                                  <circle
+                                    r={radius}
+                                    fill={fillColor}
+                                    stroke={isSelected ? "var(--ink-1)" : "#ffffff"}
+                                    strokeWidth={isSelected ? 3.2 : 2}
+                                  />
+                                  <text y={4} textAnchor="middle" className="graph-node-stock">
+                                    {n.stock_actual}
+                                  </text>
+                                  <text y={radius + 14} textAnchor="middle" className="graph-node-label">
+                                    {n.label} · {shortName}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                          </>
                         );
-                      })}
+                      })()}
                     </g>
                   </svg>
                 )}
               </div>
             </section>
 
-            <aside className="panel graph-inspector-panel" aria-label="Panel XAI del nodo">
-              {layout.nodes.length > 0 && (
-                <div className="graph-node-picker-row">
-                  <label htmlFor="graph-node-select" className="panel-meta">
-                    Nodo inspeccionado
-                  </label>
-                  <select
-                    id="graph-node-select"
-                    className="toolbar-select"
-                    value={selectedNodeId}
-                    onChange={(e) => setSelectedNodeId(e.target.value)}
-                  >
-                    {layout.nodes.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        [{n.layer}] {n.label} — IRC {n.irc_score}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            <aside className="panel graph-inspector-panel" aria-label="Simulador de impacto">
               {!selectedNode ? (
-                <p className="panel-meta">Haz clic en cualquier nodo del grafo para ver el desglose XAI.</p>
+                <div className="graph-inspector-body">
+                  <p className="panel-meta" style={{ margin: 0 }}>
+                    Haz clic en un material del grafo para simular su impacto.
+                  </p>
+                  <button type="button" className="btn-primary graph-sim-btn" disabled>
+                    Simular impacto
+                  </button>
+                </div>
               ) : (
                 <div className="graph-inspector-body">
                   <div className="graph-inspector-head">
                     <div>
-                      <span className="mono-tag">{selectedNode.layer} · {selectedNode.label}</span>
+                      <span className="mono-tag">{selectedNode.label}</span>
                       <h3>{selectedNode.title}</h3>
                     </div>
-                    <span className="irc-score-pill">IRC {selectedNode.irc_score}</span>
                   </div>
 
-                  {selectedNode.layer === "SKU" && (() => {
-                    const d = selectedNode.details as {
-                      material: Record<string, unknown>;
-                      metrics: { sim_rop: number; sim_order_qty: number; rao_asimetria: number; xai_verdict?: string };
-                    };
-                    return (
-                      <>
-                        <div className="xai-meta-grid">
-                          <div>
-                            <span>Stock / ROP</span>
-                            <strong>{String(d.material.stock_actual)} / {d.metrics.sim_rop} {String(d.material.unidad_medida)}</strong>
-                          </div>
-                          <div>
-                            <span>Asimetría RAO</span>
-                            <strong>{Math.round(d.metrics.rao_asimetria || 0)}x</strong>
-                          </div>
-                          <div>
-                            <span>Bodega</span>
-                            <strong>{String(d.material.bodega)}</strong>
-                          </div>
-                          <div>
-                            <span>Pedir sugerido</span>
-                            <strong>{d.metrics.sim_order_qty} {String(d.material.unidad_medida)}</strong>
-                          </div>
-                        </div>
-
-                        {xaiBars.length > 0 && (
-                          <div className="xai-bars-card">
-                            <strong>Desglose explicable del IRC</strong>
-                            {xaiBars.map((bar) => (
-                              <div key={bar.label} className="xai-bar-row">
-                                <div className="xai-bar-labels">
-                                  <span>{bar.label}</span>
-                                  <strong>{bar.value}%</strong>
-                                </div>
-                                <div className="stock-progress-track">
-                                  <div
-                                    className={`stock-progress-fill ${bar.tone}`}
-                                    style={{ width: `${Math.min(100, Math.max(4, bar.value))}%` }}
-                                  />
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    );
-                  })()}
+                  <button
+                    type="button"
+                    className="btn-primary graph-sim-btn"
+                    disabled={simBusy}
+                    onClick={() => void handleSimulateFailure()}
+                  >
+                    {simBusy ? "Simulando..." : "Simular impacto"}
+                  </button>
 
                   {failureData && (
                     <div className="impact-alert is-danger">
-                      <strong>Falla en cascada ({failureData.origin_label}):</strong>{" "}
-                      {failureData.processes_stopped_count} procesos en parada ·{" "}
-                      <strong>{fmtCop(failureData.loss_per_hour_cop)}/h</strong> de lucro cesante.
-                    </div>
-                  )}
-
-                  <div className="graph-inspector-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={simBusy}
-                      onClick={() => void handleSimulateFailure()}
-                    >
-                      {simBusy ? "Simulando..." : "Simular Falla"}
-                    </button>
-                    {onOpenFontumiForSku && (
+                      <strong>
+                        {visibleFailureEdgeCount} líneas impactadas ·{" "}
+                        {failureData.blocked_materials_count} materiales bloqueados ·{" "}
+                        {failureData.missing_dependencies_count} faltantes
+                      </strong>
+                      <div style={{ marginTop: 6 }}>{failureData.recommended_action}</div>
                       <button
                         type="button"
-                        className="btn-primary"
-                        onClick={() =>
-                          onOpenFontumiForSku(
-                            selectedNode.layer === "SKU" ? selectedNode.label : ""
-                          )
-                        }
+                        className="btn-secondary btn-sm"
+                        style={{ marginTop: 10 }}
+                        onClick={() => setFailureData(null)}
                       >
-                        Llamar Fontumi
+                        Limpiar simulación
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               )}
             </aside>
@@ -779,13 +953,45 @@ export function ImpactGraphView({
         </>
       )}
 
-      {/* ==================== SUB-PESTAÑA 2: SIMULADOR PRESUPUESTAL (WHAT-IF) ==================== */}
+      {/* ==================== SIMULADOR DE MONTAJE (SIN PRECIOS) ==================== */}
       {subTab === "whatif" && (
         <>
-          <section className="panel whatif-sticky-bar" aria-label="Parámetros What-If">
+          <section className="panel whatif-sticky-bar" aria-label="Parámetros de simulación operativa">
             <div className="whatif-controls-grid">
               <label className="whatif-slider-field">
-                <span>Retraso DIAN / Aduana: <strong>+{delayDays} días</strong></span>
+                <span>Material / Kit foco</span>
+                <select
+                  className="toolbar-select"
+                  value={focusSku}
+                  onChange={(e) => setFocusSku(e.target.value)}
+                >
+                  <option value="">Todos los kits correlacionados</option>
+                  {(graphData?.material_options || []).map((m) => (
+                    <option key={m.material_id} value={m.material_id}>
+                      {m.material_id} · {m.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="whatif-slider-field">
+                <span>
+                  Cantidad a montar / intervenir: <strong>{mountQty} uds</strong>
+                </span>
+                <input
+                  type="range"
+                  min={1}
+                  max={20}
+                  step={1}
+                  value={mountQty}
+                  onChange={(e) => setMountQty(Number(e.target.value))}
+                />
+              </label>
+
+              <label className="whatif-slider-field">
+                <span>
+                  Retraso proveedor: <strong>+{delayDays} días</strong>
+                </span>
                 <input
                   type="range"
                   min={0}
@@ -797,117 +1003,75 @@ export function ImpactGraphView({
               </label>
 
               <label className="whatif-slider-field">
-                <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>
-                    Presupuesto Mensual:{" "}
-                    <strong>{budgetUnlimited ? "Sin tope" : `${budgetMillions}M COP`}</strong>
-                  </span>
-                  <label style={{ fontWeight: 500, fontSize: 12, display: "flex", gap: 4 }}>
-                    <input
-                      type="checkbox"
-                      checked={budgetUnlimited}
-                      onChange={(e) => setBudgetUnlimited(e.target.checked)}
-                    />
-                    Ilimitado
-                  </label>
-                </span>
-                <input
-                  type="range"
-                  min={100}
-                  max={3000}
-                  step={50}
-                  disabled={budgetUnlimited}
-                  value={budgetMillions}
-                  onChange={(e) => setBudgetMillions(Number(e.target.value))}
-                />
-              </label>
-
-              <label className="whatif-slider-field">
-                <span>Severidad C5-M: <strong>{corrosivity.toFixed(2)}</strong></span>
-                <input
-                  type="range"
-                  min={0.15}
-                  max={0.45}
-                  step={0.05}
-                  value={corrosivity}
-                  onChange={(e) => setCorrosivity(Number(e.target.value))}
-                />
-              </label>
-
-              <div className="whatif-slider-field">
-                <span>Nivel de servicio RAM</span>
-                <div className="seg-toggle">
-                  {[
-                    { label: "90%", val: 0.90 },
-                    { label: "95%", val: 0.95 },
-                    { label: "99%", val: 0.99 },
-                  ].map((opt) => (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      className={Math.abs(serviceTarget - opt.val) < 0.01 ? "is-active" : ""}
-                      onClick={() => setServiceTarget(opt.val)}
-                    >
-                      {opt.label}
-                    </button>
+                <span>Bodega</span>
+                <select
+                  className="toolbar-select"
+                  value={whFilter}
+                  onChange={(e) => setWhFilter(e.target.value)}
+                >
+                  <option value="ALL">Todas las bodegas</option>
+                  {warehouses.map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
                   ))}
-                </div>
-              </div>
+                </select>
+              </label>
             </div>
           </section>
 
-          <section className="kpi-grid-4" aria-label="Impacto recalculado">
-            <div className="kpi-card kpi-danger">
-              <span className="kpi-label">SKUs Críticos</span>
-              <strong className="kpi-value">{whatIfData?.deltas.sim_critical_skus ?? 0}</strong>
-              <span className="kpi-foot">
-                Base: {whatIfData?.deltas.base_critical_skus ?? 0} ({whatIfData && whatIfData.deltas.delta_critical_skus >= 0 ? `+${whatIfData.deltas.delta_critical_skus}` : whatIfData?.deltas.delta_critical_skus ?? 0})
-              </span>
+          <section className="kpi-grid-4" aria-label="Disponibilidad operativa de kits">
+            <div className="kpi-card">
+              <span className="kpi-label">Kits Evaluados</span>
+              <strong className="kpi-value">{whatIfData?.deltas.total_kits_evaluated ?? 0}</strong>
+              <span className="kpi-foot">Montaje simulado ×{mountQty}</span>
             </div>
             <div className="kpi-card">
-              <span className="kpi-label">Capital Usado</span>
-              <strong className="kpi-value">{fmtCop(whatIfData?.deltas.budget_used_cop ?? 0)}</strong>
+              <span className="kpi-label">Kits Listos (100% Stock)</span>
+              <strong className="kpi-value" style={{ color: "var(--ok-ink)" }}>
+                {whatIfData?.deltas.ready_kits_count ?? 0}
+              </strong>
+              <span className="kpi-foot">Todas sus piezas disponibles</span>
+            </div>
+            <div className="kpi-card kpi-danger">
+              <span className="kpi-label">Kits Bloqueados</span>
+              <strong className="kpi-value">{whatIfData?.deltas.blocked_kits_count ?? 0}</strong>
               <span className="kpi-foot">
-                Cap: {budgetUnlimited ? "Ilimitado" : `${budgetMillions}M COP`}
+                {whatIfData?.deltas.missing_units_total ?? 0} uds dependientes faltantes
               </span>
             </div>
             <div className="kpi-card kpi-warning">
-              <span className="kpi-label">Riesgo Lucro Cesante</span>
-              <strong className="kpi-value">{fmtCop(whatIfData?.deltas.sim_risk_cop ?? 0)}</strong>
+              <span className="kpi-label">SKUs Críticos Proyectados</span>
+              <strong className="kpi-value">{whatIfData?.deltas.sim_critical_skus ?? 0}</strong>
               <span className="kpi-foot">
-                {whatIfData?.deltas.sim_processes_at_risk ?? 0} procesos expuestos
+                Lead time promedio: {whatIfData?.deltas.avg_lead_time_dias ?? 0} días
               </span>
-            </div>
-            <div className="kpi-card kpi-info">
-              <span className="kpi-label">Riesgo Residual</span>
-              <strong className="kpi-value">{fmtCop(whatIfData?.deltas.residual_uncovered_risk_cop ?? 0)}</strong>
-              <span className="kpi-foot">No cubierto por tope presupuestal</span>
             </div>
           </section>
 
-          <section className="panel table-panel" aria-label="Tabla Knapsack accionable">
+          <section className="panel table-panel" aria-label="Detalle de kits y dependencias">
             <div className="panel-header">
               <div className="filter-pills">
                 <button
                   type="button"
-                  className={`pill ${knapsackFilter === "buy" ? "is-active" : ""}`}
-                  onClick={() => setKnapsackFilter("buy")}
+                  className={`pill ${simListFilter === "blocked" ? "is-active" : ""}`}
+                  onClick={() => setSimListFilter("blocked")}
                 >
-                  Priorizar Compra Ya ({whatIfData?.prioritize_buy.length ?? 0})
+                  Kits con faltantes ({whatIfData?.blocked_kits.length ?? 0})
                 </button>
                 <button
                   type="button"
-                  className={`pill ${knapsackFilter === "sto" ? "is-active" : ""}`}
-                  onClick={() => setKnapsackFilter("sto")}
+                  className={`pill ${simListFilter === "ready" ? "is-active" : ""}`}
+                  onClick={() => setSimListFilter("ready")}
                 >
-                  Resolver vía STO / Mamonal ({whatIfData?.resolve_via_sto_or_local.length ?? 0})
+                  Kits listos ({whatIfData?.ready_kits.length ?? 0})
                 </button>
                 <button
                   type="button"
-                  className={`pill ${knapsackFilter === "postpone" ? "is-active" : ""}`}
-                  onClick={() => setKnapsackFilter("postpone")}
+                  className={`pill ${simListFilter === "delayed" ? "is-active" : ""}`}
+                  onClick={() => setSimListFilter("delayed")}
                 >
-                  Postergar ({whatIfData?.postpone_items.length ?? 0})
+                  SKUs bajo ROP ({whatIfData?.delayed_skus.length ?? 0})
                 </button>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -923,65 +1087,125 @@ export function ImpactGraphView({
                   type="button"
                   className="btn-primary btn-sm"
                   disabled={!whatIfData}
-                  onClick={handleExportPurchasePlan}
+                  onClick={handleExportAssemblyList}
                 >
-                  Exportar Plan de Compra
+                  Exportar Lista de Montaje
                 </button>
               </div>
             </div>
 
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>SKU / Material</th>
-                    <th>Bodega</th>
-                    <th>IRC Sim.</th>
-                    <th>Cantidad</th>
-                    <th>Costo Neto</th>
-                    <th>Riesgo Evitado</th>
-                    <th>Canal / Sugerencia</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeKnapsackRows.length === 0 ? (
+              {simListFilter === "delayed" ? (
+                <table className="data-table">
+                  <thead>
                     <tr>
-                      <td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--ink-3)" }}>
-                        No hay ítems en esta categoría para los parámetros actuales.
-                      </td>
+                      <th>SKU / Material</th>
+                      <th>Bodega</th>
+                      <th>Stock / ROP Sim.</th>
+                      <th>Pedir (uds)</th>
+                      <th>Correlaciones</th>
+                      <th>Montajes impactados</th>
                     </tr>
-                  ) : (
-                    activeKnapsackRows.map((item) => (
-                      <tr key={item.material_id}>
-                        <td className="td-card-title" data-label="SKU / Material">
-                          <strong>{item.nombre}</strong>
-                          <div><span className="mono-tag">{item.material_id}</span></div>
+                  </thead>
+                  <tbody>
+                    {(whatIfData?.delayed_skus || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--ink-3)" }}>
+                          Ningún material queda bajo ROP con estos parámetros.
                         </td>
-                        <td data-label="Bodega">{item.bodega}</td>
-                        <td data-label="IRC Sim."><strong>{item.irc_sim}</strong></td>
-                        <td data-label="Cantidad">{item.sim_order_qty} uds</td>
-                        <td data-label="Costo Neto">{fmtCop(item.net_cost_cop)}</td>
-                        <td data-label="Riesgo Evitado">{fmtCop(item.avoided_risk_cop)}</td>
-                        <td data-label="Canal">{item.local_supplier_name || item.sto_sugerido || item.channel}</td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      (whatIfData?.delayed_skus || []).map((item) => (
+                        <tr key={item.material_id}>
+                          <td className="td-card-title" data-label="SKU / Material">
+                            <strong>{item.nombre}</strong>
+                            <div><span className="mono-tag">{item.material_id}</span></div>
+                          </td>
+                          <td data-label="Bodega">{item.bodega}</td>
+                          <td data-label="Stock / ROP">
+                            <strong>{item.stock_actual}</strong> / {item.sim_rop} {item.unidad_medida}
+                          </td>
+                          <td data-label="Pedir"><strong>{item.sim_order_qty} {item.unidad_medida}</strong></td>
+                          <td data-label="Correlaciones">{item.correlated_count} enlaces</td>
+                          <td data-label="Impactados">
+                            {item.affected_parents.length > 0 ? item.affected_parents.join(", ") : "Sin padres directos"}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              ) : (
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Material Principal (×{mountQty})</th>
+                      <th>Bodega</th>
+                      <th>Stock Principal</th>
+                      <th>Materiales Correlacionados</th>
+                      <th>Estado del Kit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {simKitsList.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--ink-3)" }}>
+                          No hay kits en esta categoría para los parámetros actuales.
+                        </td>
+                      </tr>
+                    ) : (
+                      simKitsList.map((kit) => (
+                        <tr key={kit.parent_sku}>
+                          <td className="td-card-title" data-label="Material Principal">
+                            <strong>{kit.parent_name}</strong>
+                            <div><span className="mono-tag">{kit.parent_sku}</span></div>
+                          </td>
+                          <td data-label="Bodega">{kit.bodega}</td>
+                          <td data-label="Stock Principal">
+                            <strong>{kit.parent_stock}</strong> / {kit.mount_qty} req.
+                            {kit.parent_shortage > 0 && (
+                              <div className="text-danger" style={{ fontSize: 12 }}>
+                                Faltan {kit.parent_shortage} uds
+                              </div>
+                            )}
+                          </td>
+                          <td data-label="Dependencias">
+                            <div className="kit-deps-chips">
+                              {kit.dependencies.map((d) => (
+                                <span
+                                  key={d.material_id}
+                                  className={`status-badge ${d.ready ? "badge-ok" : "badge-danger"}`}
+                                >
+                                  {d.material_id} ({d.nombre.slice(0, 22)}): {d.available_stock}/{d.required_qty}
+                                  {d.missing_qty > 0 ? ` · Faltan ${d.missing_qty}` : " · OK"}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td data-label="Estado">
+                            <span className={`status-badge ${kit.kit_ready ? "badge-ok" : "badge-danger"}`}>
+                              {kit.kit_ready ? "Kit Completo" : `${kit.missing_dependencies_count} Faltante(s)`}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              )}
             </div>
           </section>
         </>
       )}
 
-      {/* ==================== SUB-PESTAÑA 3: DEPURACIÓN MDM (DUPLICADOS NLP) ==================== */}
+      {/* ==================== DEPURACIÓN MDM (SIN PRECIOS) ==================== */}
       {subTab === "mdm" && (
         <>
           <section className="panel mdm-summary-banner">
             <div>
-              <h2>Depuración Maestra MDM (Similitud NLP)</h2>
+              <h2>Depuración Maestra MDM (Similitud Técnica)</h2>
               <p className="panel-meta">
-                Detectados <strong>{visibleDuplicates.length}</strong> pares duplicados activos · Ahorro potencial estimado:{" "}
-                <strong>{fmtCop(visibleDuplicates.reduce((acc, d) => acc + d.ahorro_deduplicacion_cop, 0))}</strong>
+                Detectados <strong>{visibleDuplicates.length}</strong> pares posiblemente duplicados para consolidar existencias en bodega.
               </p>
             </div>
             {dismissedPairs.length > 0 && (
@@ -1022,7 +1246,7 @@ export function ImpactGraphView({
                     <div className="mdm-pair-head">
                       <span className="status-badge is-warning">Similitud {simPct}%</span>
                       <span className="mono-subtle">
-                        Ahorro estimado: <strong>{fmtCop(dup.ahorro_deduplicacion_cop)}</strong>
+                        Stock combinado: <strong>{combinedStock} uds</strong>
                       </span>
                     </div>
 
@@ -1046,7 +1270,6 @@ export function ImpactGraphView({
 
                     <div className="mdm-pair-meta">
                       <span>Criterio: {dup.criterio}</span>
-                      <span>Stock combinado tras fusión: <strong>{combinedStock} uds</strong></span>
                     </div>
 
                     <div className="mdm-pair-actions">

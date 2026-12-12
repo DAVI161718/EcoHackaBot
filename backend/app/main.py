@@ -49,6 +49,7 @@ from app.schemas import (
     GraphWhatIfRequest,
     LoginRequest,
     LoginResponse,
+    MaterialCorrelationCreateRequest,
     MaterialCreateRequest,
     MaterialCreateResponse,
     MaterialDetailResponse,
@@ -79,7 +80,13 @@ from app.services.auth import (
     get_user_by_token,
     revoke_token,
 )
-from app.services.blob_sync import push_db_to_blob
+from app.services.blob_sync import (
+    begin_request_sync_scope,
+    end_request_sync_scope,
+    is_blob_sync_enabled,
+    last_pull_confirmed_missing,
+    push_db_to_blob,
+)
 from app.services.data_loader import inspect_uploaded_files, parse_and_build_dataset
 from app.services.exporter import export_purchase_orders_csv, export_purchase_orders_xlsx
 from app.services.fontumi import (
@@ -93,9 +100,13 @@ from app.services.fontumi import (
 )
 from app.services.impact_graph import (
     build_operational_graph,
+    create_material_correlation,
+    delete_material_correlation,
+    ensure_material_correlations_seeded,
     list_simulation_audits,
     record_simulation_audit,
     run_graph_what_if,
+    seed_correlations_for_sku,
     simulate_cascade_failure,
 )
 from app.services.optimizer import (
@@ -123,7 +134,10 @@ def load_demo_dataset_if_needed(
     force: bool = False, prefer_official: bool | None = None
 ) -> dict:
     conn = get_connection()
+    is_pg = bool(getattr(conn, "is_postgres", False))
     try:
+        if is_pg:
+            conn.execute("SELECT pg_advisory_lock(948272)")
         init_db(conn)
         official_xlsx = DATA_DIR / "Hackathon_Datos_Reto_de_Bodegas.xlsx"
         if prefer_official is None:
@@ -150,7 +164,9 @@ def load_demo_dataset_if_needed(
                 consumptions_by_sku=series_map,
                 warnings=warnings,
             )
-            push_db_to_blob(get_db_path())
+            ensure_material_correlations_seeded(conn, force_reseed=True)
+            if force or not is_blob_sync_enabled() or last_pull_confirmed_missing():
+                push_db_to_blob(get_db_path())
             return res
 
         cat_csv = DATA_DIR / "demo_ecopetrol_catalogo.csv"
@@ -176,9 +192,17 @@ def load_demo_dataset_if_needed(
             consumptions_by_sku=series_map,
             warnings=warnings,
         )
-        push_db_to_blob(get_db_path())
+        ensure_material_correlations_seeded(conn, force_reseed=True)
+        if force or not is_blob_sync_enabled() or last_pull_confirmed_missing():
+            push_db_to_blob(get_db_path())
         return res
     finally:
+        if is_pg:
+            try:
+                conn.execute("SELECT pg_advisory_unlock(948272)")
+                conn.commit()
+            except Exception:
+                pass
         conn.close()
 
 
@@ -245,15 +269,24 @@ _READONLY_POST_PATHS = {
 
 @app.middleware("http")
 async def sync_vercel_blob_after_write(request: Request, call_next):
-    response = await call_next(request)
-    if (
-        request.method in ("POST", "PUT", "PATCH", "DELETE")
-        and response.status_code < 400
-        and request.url.path.startswith("/api/")
-        and request.url.path not in _READONLY_POST_PATHS
-    ):
-        push_db_to_blob(get_db_path())
-    return response
+    is_api = request.url.path.startswith("/api/")
+    scope_token = begin_request_sync_scope() if is_api else None
+    try:
+        response = await call_next(request)
+        if is_api:
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+        if (
+            request.method in ("POST", "PUT", "PATCH", "DELETE")
+            and response.status_code < 400
+            and is_api
+            and request.url.path not in _READONLY_POST_PATHS
+        ):
+            push_db_to_blob(get_db_path())
+        return response
+    finally:
+        if scope_token is not None:
+            end_request_sync_scope(scope_token)
 
 
 @app.post("/api/auth/login", response_model=LoginResponse)
@@ -379,6 +412,7 @@ def create_material(
             ds = get_active_dataset(conn)
         currency = ds.get("currency", "COP") if ds else "COP"
         created = create_material_in_db(conn, payload.model_dump())
+        seed_correlations_for_sku(conn, created["material_id"])
         all_mats = list_materials(conn)
         warehouses = list_warehouses(conn)
         categories = list_categories(conn)
@@ -1028,27 +1062,75 @@ async def kronos_mcp_rpc(request: Request) -> Response:
 @app.get("/api/graph")
 def get_operational_graph(
     warehouse: str = Query(default="ALL"),
-    process_filter: str = Query(default="ALL"),
+    focus_sku: str = Query(default=""),
+    relation_type: str = Query(default="ALL"),
     only_critical: bool = Query(default=False),
-    only_frozen: bool = Query(default=False),
     delay_days: int = Query(default=0, ge=0, le=60),
+    max_skus: int = Query(default=24, ge=4, le=60),
+    # Parámetros heredados opcionales
+    process_filter: str = Query(default="ALL"),
+    only_frozen: bool = Query(default=False),
     corrosivity_index: float | None = Query(default=None, ge=0.15, le=0.45),
     service_level_target: float = Query(default=0.95, ge=0.85, le=0.999),
-    max_skus: int = Query(default=32, ge=6, le=60),
 ) -> dict:
     conn = get_connection()
     try:
         return build_operational_graph(
             conn,
             warehouse=warehouse,
-            process_filter=process_filter,
+            focus_sku=focus_sku,
+            relation_type=relation_type,
             only_critical=only_critical,
-            only_frozen=only_frozen,
             delay_days=delay_days,
+            max_skus=max_skus,
+            process_filter=process_filter,
+            only_frozen=only_frozen,
             corrosivity_index=corrosivity_index,
             service_level_target=service_level_target,
-            max_skus=max_skus,
         )
+    finally:
+        conn.close()
+
+
+@app.post("/api/graph/correlations")
+def post_graph_correlation(
+    payload: MaterialCorrelationCreateRequest,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> dict:
+    _guard_admin_if_token_present(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        row = create_material_correlation(
+            conn,
+            source_sku=payload.source_sku,
+            target_sku=payload.target_sku,
+            relation_type=payload.relation_type,
+            required_qty=payload.required_qty,
+            note=payload.note,
+        )
+        return {"ok": True, "correlation": row}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.delete("/api/graph/correlations/{corr_id}")
+def delete_graph_correlation(
+    corr_id: int,
+    authorization: str | None = Header(default=None),
+    x_session_token: str | None = Header(default=None),
+) -> dict:
+    _guard_admin_if_token_present(authorization, x_session_token)
+    conn = get_connection()
+    try:
+        deleted_id = delete_material_correlation(conn, corr_id)
+        return {"ok": True, "deleted_corr_id": deleted_id}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
         conn.close()
 
@@ -1060,10 +1142,13 @@ def post_graph_what_if(payload: GraphWhatIfRequest) -> dict:
         return run_graph_what_if(
             conn,
             delay_days=payload.delay_days,
+            mount_qty=payload.mount_qty,
+            focus_sku=payload.focus_sku,
+            warehouse=payload.warehouse,
+            relation_type=payload.relation_type,
             budget_cap=payload.budget_cap,
             corrosivity_index=payload.corrosivity_index,
             service_level_target=payload.service_level_target,
-            warehouse=payload.warehouse,
             process_filter=payload.process_filter,
         )
     finally:
@@ -1077,6 +1162,7 @@ def post_graph_simulate_failure(payload: GraphFailureRequest) -> dict:
         return simulate_cascade_failure(
             conn,
             node_id=payload.node_id,
+            mount_qty=payload.mount_qty,
             delay_days=payload.delay_days,
             corrosivity_index=payload.corrosivity_index,
         )
@@ -1192,6 +1278,7 @@ async def upload_dataset(
             consumptions_by_sku=series_map,
             warnings=warnings,
         )
+        ensure_material_correlations_seeded(conn, force_reseed=True)
         return {"ok": True, "dataset": ds}
     finally:
         conn.close()

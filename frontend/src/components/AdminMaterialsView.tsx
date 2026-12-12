@@ -34,7 +34,7 @@ interface AdminMaterialsViewProps {
   onFilterInGraph: (skus: string[]) => void;
   onOpenQrLabels: () => void;
   onOpenCreateModal: () => void;
-  onMaterialUpdated: (msg?: string) => void;
+  onMaterialUpdated: (msg?: string, saved?: MaterialSummary, isNew?: boolean) => void;
   onMaterialDeleted: (sku: string) => void;
 }
 
@@ -49,13 +49,6 @@ const CLASS_TOOLTIPS: Record<string, string> = {
 function getBrand(m: MaterialSummary): string {
   const found = m.specs.find((s) => s.k.toLowerCase() === "marca");
   return found?.v?.trim() || "Genérico";
-}
-
-function progressToneClass(status: string): string {
-  if (status === "critical") return "is-critical";
-  if (status === "warning") return "is-warning";
-  if (status === "overstock") return "is-overstock";
-  return "is-ok";
 }
 
 export function AdminMaterialsView({
@@ -417,7 +410,7 @@ export function AdminMaterialsView({
                     </th>
                     <th className="col-material">Material / SKU</th>
                     <th className="col-loc">Ubicación</th>
-                    <th className="col-stock">Stock vs. Mínimo</th>
+                    <th className="col-stock">Stock</th>
                     <th className="col-action">Estado y Acción</th>
                   </tr>
                 </thead>
@@ -430,8 +423,6 @@ export function AdminMaterialsView({
                     </tr>
                   ) : (
                     materials.map((p) => {
-                      const denom = Math.max(1, p.rop * 2, p.stock_actual);
-                      const fillPct = Math.min(100, Math.max(4, Math.round((p.stock_actual / denom) * 100)));
                       const ecoCode = (p.ecopetrol_class || "").toUpperCase();
                       const ecoTip = CLASS_TOOLTIPS[ecoCode] || "Clasificación ABC-XYZ × VED";
                       const isChecked = selectedIds.has(p.material_id);
@@ -463,6 +454,9 @@ export function AdminMaterialsView({
                                 <strong className="mat-name-wrap">{p.nombre}</strong>
                                 <span className="mat-sub-line">
                                   <span className="mono-tag">{p.material_id}</span>
+                                  {p.created_at && (
+                                    <span className="inline-class-chip is-new-tag">Nuevo</span>
+                                  )}
                                   <span>· {p.categoria}</span>
                                   <span>· {getBrand(p)}</span>
                                   <span className="inline-class-chip" title={ecoTip}>
@@ -480,19 +474,11 @@ export function AdminMaterialsView({
                           </td>
 
                           <td className="col-stock">
-                            <div className="stock-bar-meta">
-                              <strong>
-                                {p.stock_actual} / {p.rop} {p.unidad_medida}
-                              </strong>
+                            <div className="stock-bar-meta" style={{ marginBottom: 0 }}>
+                              <strong>{p.stock_actual}</strong>
                               {p.stock_transito > 0 && (
                                 <span className="transit-pill">+{p.stock_transito} tráns.</span>
                               )}
-                            </div>
-                            <div className="stock-progress-track" aria-hidden="true">
-                              <div
-                                className={`stock-progress-fill ${progressToneClass(p.status)}`}
-                                style={{ width: `${fillPct}%` }}
-                              />
                             </div>
                           </td>
 
@@ -527,8 +513,6 @@ export function AdminMaterialsView({
                 </p>
               ) : (
                 materials.map((p) => {
-                  const denom = Math.max(1, p.rop * 2, p.stock_actual);
-                  const fillPct = Math.min(100, Math.max(4, Math.round((p.stock_actual / denom) * 100)));
                   const ecoCode = (p.ecopetrol_class || "").toUpperCase();
                   const isChecked = selectedIds.has(p.material_id);
 
@@ -550,6 +534,9 @@ export function AdminMaterialsView({
                             onChange={() => toggleRow(p.material_id)}
                           />
                           <span className="mono-tag">{p.material_id}</span>
+                          {p.created_at && (
+                            <span className="inline-class-chip is-new-tag">Nuevo</span>
+                          )}
                         </div>
                         <span className={`status-badge ${statusBadgeClass(p.status)}`}>
                           {p.status_label}
@@ -570,19 +557,13 @@ export function AdminMaterialsView({
                       </div>
 
                       <div className="sku-mobile-card-stock">
-                        <div className="stock-bar-meta">
+                        <div className="stock-bar-meta" style={{ marginBottom: 0 }}>
                           <span>
-                            Stock: <strong>{p.stock_actual}</strong> / Mín. {p.rop} {p.unidad_medida}
+                            Stock: <strong>{p.stock_actual}</strong>
                           </span>
                           {p.stock_transito > 0 && (
                             <span className="transit-pill">+{p.stock_transito} tráns.</span>
                           )}
-                        </div>
-                        <div className="stock-progress-track" aria-hidden="true">
-                          <div
-                            className={`stock-progress-fill ${progressToneClass(p.status)}`}
-                            style={{ width: `${fillPct}%` }}
-                          />
                         </div>
                       </div>
 
@@ -647,7 +628,9 @@ export function AdminMaterialsView({
             onMaterialUpdated(
               isNew
                 ? `Producto ${saved.material_id} registrado correctamente.`
-                : `Ficha de ${saved.material_id} actualizada.`
+                : `Ficha de ${saved.material_id} actualizada.`,
+              saved,
+              isNew
             )
           }
           onDeleted={(sku) => onMaterialDeleted(sku)}

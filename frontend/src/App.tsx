@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ackAlert,
   fetchCurrentUser,
@@ -18,7 +18,7 @@ import { OrdersScenariosView } from "./components/OrdersScenariosView";
 import { QrLabelsModal } from "./components/QrLabelsModal";
 import { SettingsView } from "./components/SettingsView";
 import { ThemeToggle } from "./components/ThemeToggle";
-import type { AlertRecord, ColorMode, DashboardResponse, LoginResponse, UserProfile } from "./types";
+import type { AlertRecord, ColorMode, DashboardResponse, LoginResponse, MaterialCreateResponse, MaterialSummary, UserProfile } from "./types";
 
 type ViewId = "home" | "warehouse" | "graph" | "orders" | "assistant" | "settings";
 
@@ -70,6 +70,7 @@ export function App() {
   const [fontumiBulkSkus, setFontumiBulkSkus] = useState<string[]>([]);
   const [showFontumiModal, setShowFontumiModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -138,30 +139,81 @@ export function App() {
     });
   }, []);
 
-  const refreshDashboard = useCallback(async () => {
-    if (!user) return;
-    try {
-      const data = await fetchDashboard({
-        warehouse,
-        status: activeView === "warehouse" ? statusFilter : "all",
-        q: activeView === "warehouse" ? searchQuery : "",
-        ecopetrol_class: "ALL",
-        category: activeView === "warehouse" ? categoryFilter : "ALL",
-      });
-      setDashboard(data);
-      setError(null);
-      setSelectedSku((prev) => {
-        if (prev && data.materials.some((m) => m.material_id === prev)) {
-          return prev;
+  const refreshDashboard = useCallback(
+    async (overrides?: {
+      warehouse?: string;
+      status?: string;
+      q?: string;
+      category?: string;
+      view?: ViewId;
+    }) => {
+      if (!user) return;
+      const reqSeq = ++fetchSeqRef.current;
+      const effView = overrides?.view ?? activeView;
+      const effWarehouse = overrides?.warehouse ?? warehouse;
+      const effStatus = overrides?.status ?? statusFilter;
+      const effQuery = overrides?.q ?? searchQuery;
+      const effCategory = overrides?.category ?? categoryFilter;
+      try {
+        const data = await fetchDashboard({
+          warehouse: effWarehouse,
+          status: effView === "warehouse" ? effStatus : "all",
+          q: effView === "warehouse" ? effQuery : "",
+          ecopetrol_class: "ALL",
+          category: effView === "warehouse" ? effCategory : "ALL",
+        });
+        if (reqSeq !== fetchSeqRef.current) return;
+        setDashboard(data);
+        setError(null);
+        setSelectedSku((prev) => {
+          if (prev && data.materials.some((m) => m.material_id === prev)) {
+            return prev;
+          }
+          return data.materials[0]?.material_id || "";
+        });
+      } catch (err) {
+        if (reqSeq !== fetchSeqRef.current) return;
+        setError(err instanceof Error ? err.message : "Error conectando con la API");
+      } finally {
+        if (reqSeq === fetchSeqRef.current) {
+          setLoading(false);
         }
-        return data.materials[0]?.material_id || "";
+      }
+    },
+    [user, warehouse, categoryFilter, statusFilter, searchQuery, activeView]
+  );
+
+  const applyCreatedMaterial = useCallback(
+    (res: MaterialCreateResponse) => {
+      setDashboard((prev) => {
+        if (!prev) return prev;
+        const remaining = prev.materials.filter(
+          (m) => m.material_id !== res.material.material_id
+        );
+        return {
+          ...prev,
+          kpis: res.kpis,
+          warehouses: res.warehouses,
+          categories: res.categories,
+          materials: [res.material, ...remaining],
+        };
       });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error conectando con la API");
-    } finally {
-      setLoading(false);
-    }
-  }, [user, warehouse, categoryFilter, statusFilter, searchQuery, activeView]);
+      setWarehouse("ALL");
+      setCategoryFilter("ALL");
+      setStatusFilter("all");
+      setSearchQuery("");
+      setSelectedSku(res.material.material_id);
+      notify(`Producto ${res.material.material_id} registrado correctamente.`);
+      void refreshDashboard({
+        warehouse: "ALL",
+        category: "ALL",
+        status: "all",
+        q: "",
+        view: activeView,
+      });
+    },
+    [activeView, notify, refreshDashboard]
+  );
 
   useEffect(() => {
     if (user) {
@@ -534,7 +586,39 @@ export function App() {
                 }}
                 onOpenQrLabels={() => setShowQrModal(true)}
                 onOpenCreateModal={() => setShowCreateModal(true)}
-                onMaterialUpdated={(msg) => {
+                onMaterialUpdated={(msg, saved?: MaterialSummary, isNew?: boolean) => {
+                  if (saved) {
+                    setDashboard((prev) => {
+                      if (!prev) return prev;
+                      const exists = prev.materials.some(
+                        (m) => m.material_id === saved.material_id
+                      );
+                      const nextMaterials = isNew
+                        ? [saved, ...prev.materials.filter((m) => m.material_id !== saved.material_id)]
+                        : exists
+                          ? prev.materials.map((m) =>
+                              m.material_id === saved.material_id ? saved : m
+                            )
+                          : [saved, ...prev.materials];
+                      return { ...prev, materials: nextMaterials };
+                    });
+                    if (isNew) {
+                      setWarehouse("ALL");
+                      setCategoryFilter("ALL");
+                      setStatusFilter("all");
+                      setSearchQuery("");
+                      setSelectedSku(saved.material_id);
+                      notify(msg || `Producto ${saved.material_id} registrado correctamente.`);
+                      void refreshDashboard({
+                        warehouse: "ALL",
+                        category: "ALL",
+                        status: "all",
+                        q: "",
+                        view: activeView,
+                      });
+                      return;
+                    }
+                  }
                   notify(msg || "Producto actualizado.");
                   void refreshDashboard();
                 }}
@@ -666,14 +750,7 @@ export function App() {
           categories={dashboard?.categories || []}
           defaultWarehouse={warehouse}
           onClose={() => setShowCreateModal(false)}
-          onCreated={(res) => {
-            setWarehouse("ALL");
-            setCategoryFilter("ALL");
-            setStatusFilter("all");
-            setSelectedSku(res.material.material_id);
-            notify(`Producto ${res.material.material_id} registrado correctamente.`);
-            void refreshDashboard();
-          }}
+          onCreated={applyCreatedMaterial}
         />
       )}
 

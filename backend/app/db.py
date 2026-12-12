@@ -10,6 +10,12 @@ import re
 import sqlite3
 from typing import Any, Literal
 
+from app.db_pg import (
+    get_pg_connection,
+    is_postgres_enabled,
+    is_schema_initialized as is_pg_schema_initialized,
+    mark_schema_initialized as mark_pg_schema_initialized,
+)
 from app.services.auth import ensure_sessions_table
 from app.services.blob_sync import pull_db_from_blob
 from app.services.data_loader import parse_location_components
@@ -28,7 +34,9 @@ def get_db_path() -> Path:
     return DEFAULT_DB_PATH
 
 
-def get_connection(sync: bool = True) -> sqlite3.Connection:
+def get_connection(sync: bool = True) -> Any:
+    if is_postgres_enabled():
+        return get_pg_connection()
     db_path = get_db_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
     if sync:
@@ -43,7 +51,26 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {str(r["name"]) for r in rows}
 
 
-def init_db(conn: sqlite3.Connection) -> None:
+def init_db(conn: Any) -> None:
+    is_pg = bool(getattr(conn, "is_postgres", False))
+    if is_pg and is_pg_schema_initialized():
+        return
+    if is_pg:
+        conn.execute("SELECT pg_advisory_lock(948271)")
+    try:
+        _init_db_schema(conn)
+        if is_pg:
+            mark_pg_schema_initialized(True)
+    finally:
+        if is_pg:
+            try:
+                conn.execute("SELECT pg_advisory_unlock(948271)")
+                conn.commit()
+            except Exception:
+                pass
+
+
+def _init_db_schema(conn: Any) -> None:
     ensure_sessions_table(conn)
 
     mat_cols = _table_columns(conn, "materials")
@@ -160,6 +187,7 @@ def init_db(conn: sqlite3.Connection) -> None:
             static_erp_note TEXT NOT NULL DEFAULT '',
             explanation_json TEXT NOT NULL DEFAULT '{}',
             image_data TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT '',
             history_json TEXT NOT NULL,
             forecast_json TEXT NOT NULL
         );
@@ -288,16 +316,31 @@ def init_db(conn: sqlite3.Connection) -> None:
             usuario_responsable TEXT NOT NULL DEFAULT '',
             decision_humana TEXT NOT NULL DEFAULT 'PENDIENTE'
         );
+
+        CREATE TABLE IF NOT EXISTS material_correlations (
+            corr_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_sku TEXT NOT NULL,
+            target_sku TEXT NOT NULL,
+            relation_type TEXT NOT NULL DEFAULT 'MONTAJE_CONJUNTO',
+            required_qty REAL NOT NULL DEFAULT 1.0,
+            note TEXT NOT NULL DEFAULT '',
+            is_manual INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT '',
+            UNIQUE(source_sku, target_sku, relation_type)
+        );
         """
     )
     mat_cols_after = _table_columns(conn, "materials")
     if mat_cols_after and "image_data" not in mat_cols_after:
         conn.execute("ALTER TABLE materials ADD COLUMN image_data TEXT NOT NULL DEFAULT ''")
+    if mat_cols_after and "created_at" not in mat_cols_after:
+        conn.execute("ALTER TABLE materials ADD COLUMN created_at TEXT NOT NULL DEFAULT ''")
     conn.commit()
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+def _utc_now_iso(micros: bool = False) -> str:
+    fmt = "%Y-%m-%d %H:%M:%S.%f UTC" if micros else "%Y-%m-%d %H:%M:%S UTC"
+    return datetime.now(timezone.utc).strftime(fmt)
 
 
 def row_to_material_dict(row: sqlite3.Row) -> dict[str, Any]:
@@ -306,6 +349,7 @@ def row_to_material_dict(row: sqlite3.Row) -> dict[str, Any]:
     d["history"] = json.loads(d.pop("history_json"))
     d["forecast"] = json.loads(d.pop("forecast_json"))
     d["explanation"] = json.loads(d.pop("explanation_json") or "{}")
+    d.setdefault("created_at", "")
     return d
 
 
@@ -318,6 +362,7 @@ def _insert_material_row(
     fc: ForecastResult,
     opt: Any,
     image_data: str = "",
+    created_at: str = "",
 ) -> None:
     conn.execute(
         """
@@ -340,7 +385,7 @@ def _insert_material_row(
             naive_sma_monthly, one_step_mae, one_step_sma_mae,
             accuracy_pct, sma_accuracy_pct, backtest_mae, sma_mae, improvement_pct,
             static_erp_rop, static_erp_order_qty, static_erp_vulnerability, static_erp_note,
-            explanation_json, image_data, history_json, forecast_json
+            explanation_json, image_data, created_at, history_json, forecast_json
         ) VALUES (
             ?, ?, ?, ?, ?, ?, ?,
             ?, ?, ?, ?, ?, ?,
@@ -360,7 +405,7 @@ def _insert_material_row(
             ?, ?, ?,
             ?, ?, ?, ?, ?,
             ?, ?, ?, ?,
-            ?, ?, ?, ?
+            ?, ?, ?, ?, ?
         )
         """,
         (
@@ -449,6 +494,7 @@ def _insert_material_row(
             opt.static_erp_note,
             json.dumps(opt.explanation, ensure_ascii=False),
             image_data,
+            created_at,
             json.dumps(fc.history),
             json.dumps(fc.forecast),
         ),
@@ -588,7 +634,16 @@ def list_materials(
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        f"SELECT * FROM materials {where_sql} ORDER BY risk_index DESC, estimated_order_cost DESC, material_id ASC",
+        f"""
+        SELECT * FROM materials {where_sql}
+        ORDER BY
+            CASE WHEN COALESCE(created_at, '') != '' THEN 0 ELSE 1 END ASC,
+            created_at DESC,
+            CASE WHEN COALESCE(created_at, '') != '' THEN material_id ELSE '' END DESC,
+            risk_index DESC,
+            estimated_order_cost DESC,
+            material_id ASC
+        """,
         params,
     ).fetchall()
     return [row_to_material_dict(r) for r in rows]
@@ -760,6 +815,7 @@ def create_material_in_db(
     abc_cls = "A" if mat_dict["costo_unitario"] >= 15_000_000 else ("B" if mat_dict["costo_unitario"] >= 3_000_000 else "C")
     opt = optimize_material(mat_dict, fc, abc_class=abc_cls, currency=currency)
 
+    created_at = _utc_now_iso(micros=True)
     with conn:
         _insert_material_row(
             conn,
@@ -769,6 +825,7 @@ def create_material_in_db(
             fc=fc,
             opt=opt,
             image_data=image_data,
+            created_at=created_at,
         )
         conn.execute(
             "UPDATE datasets SET total_skus = (SELECT COUNT(*) FROM materials) WHERE id = ?",
@@ -892,7 +949,7 @@ def update_material_in_db(
 
 
 def delete_material_in_db(conn: sqlite3.Connection, material_id: str) -> str:
-    """Elimina un producto y sus alertas/movimientos asociados."""
+    """Elimina un producto y sus alertas/movimientos/correlaciones asociados."""
     existing = get_material(conn, material_id)
     if not existing:
         raise LookupError(f"Material '{material_id}' no encontrado.")
@@ -900,6 +957,12 @@ def delete_material_in_db(conn: sqlite3.Connection, material_id: str) -> str:
     with conn:
         conn.execute("DELETE FROM alerts WHERE material_id = ?", (sku,))
         conn.execute("DELETE FROM movements WHERE material_id = ?", (sku,))
+        conn.execute(
+            "DELETE FROM material_correlations WHERE source_sku = ? OR target_sku = ?",
+            (sku, sku),
+        )
+        conn.execute("DELETE FROM part_taxonomy_catalog WHERE sku_id = ?", (sku,))
+        conn.execute("DELETE FROM part_asset_links WHERE sku_id = ?", (sku,))
         conn.execute("DELETE FROM materials WHERE material_id = ?", (sku,))
         conn.execute("UPDATE datasets SET total_skus = (SELECT COUNT(*) FROM materials)")
     return sku
@@ -934,6 +997,31 @@ def merge_materials_in_db(
             "cantidad_instalada": combined_installed,
         },
     )
+    with conn:
+        dup_corrs = conn.execute(
+            "SELECT source_sku, target_sku, relation_type, required_qty, note, is_manual, created_at FROM material_correlations WHERE source_sku = ? OR target_sku = ?",
+            (dup["material_id"], dup["material_id"]),
+        ).fetchall()
+        for row in dup_corrs:
+            new_src = keep["material_id"] if row["source_sku"] == dup["material_id"] else row["source_sku"]
+            new_dst = keep["material_id"] if row["target_sku"] == dup["material_id"] else row["target_sku"]
+            if new_src != new_dst:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO material_correlations (
+                        source_sku, target_sku, relation_type, required_qty, note, is_manual, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        new_src,
+                        new_dst,
+                        row["relation_type"],
+                        row["required_qty"],
+                        row["note"],
+                        row["is_manual"],
+                        row["created_at"],
+                    ),
+                )
     delete_material_in_db(conn, dup["material_id"])
     return updated
 
